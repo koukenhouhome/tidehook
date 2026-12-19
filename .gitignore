@@ -1,0 +1,18 @@
+# Node
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+
+# A worktree's screenshots and drafts; uploaded to GitHub, never committed
+.work/
+
+# Local configuration and secrets (ADR 0002)
+.env
+.env.*
+.claude/settings.local.json
+
+# OS files
+.DS_Store
+Thumbs.db

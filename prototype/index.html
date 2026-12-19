@@ -1,0 +1,134 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>潮汐矿湾 · Tidehook</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#051523;display:grid;place-items:center;height:100svh;color:white;overflow:hidden;touch-action:none;font-family:system-ui,sans-serif;user-select:none}
+main{position:relative;aspect-ratio:16/9;width:min(100vw,177.777svh);container-type:inline-size}
+canvas{width:100%;height:100%;display:block}
+button{cursor:pointer;color:#102034;background:#ffdd83;border:0;border-radius:2cqw;font-size:1.6cqw;font-weight:800;box-shadow:0 .32cqw #ac622f;padding:.62cqw 2cqw;white-space:nowrap}
+button:active{transform:translateY(.18cqw)}button:disabled{background:#8cabb7;box-shadow:none;cursor:default}
+#start{position:absolute;top:1.45cqw;right:2.8cqw}
+#tip{display:none}
+@media(orientation:portrait){#tip{display:block;position:absolute;top:106%;width:100%;text-align:center;font-size:14px}}
+</style>
+<main><canvas id="view" width="1280" height="720" aria-label="潮汐矿湾，左侧按 F，右侧按 J 发射"></canvas><button id="start">开始打捞</button><div id="tip">请横置手机，获得更大的操作区域</div></main>
+<script src="game.js"></script><script>
+const $=id=>document.getElementById(id),canvas=$('view'),ctx=canvas.getContext('2d'),btn=$('start'),G=Tide;
+const net=location.protocol!=='file:',colors=['#6ef3e4','#ff9d78'],ink='#0a2032',cream='#fff6ce';
+let g=G.init(),n=0,seat=-1,key='',lost=false,sfx;
+function tone(f,d=.11){
+ if(!sfx)return;const o=sfx.createOscillator(),a=sfx.createGain();o.type='sine';o.frequency.value=f;
+ o.connect(a);a.connect(sfx.destination);a.gain.value=.07;a.gain.exponentialRampToValueAtTime(.001,sfx.currentTime+d);o.start();o.stop(sfx.currentTime+d);
+}
+function sound(){if(window.AudioContext){sfx??=new AudioContext();if(sfx.state==='suspended')sfx.resume()}}
+if(net){
+ const es=new EventSource('/stream');
+ es.addEventListener('seat',e=>{({seat,key}=JSON.parse(e.data))});
+ es.onmessage=e=>{const o=JSON.parse(e.data);if(o.g.score>g.score)tone(780);g=o.g;n=o.n};
+ es.onerror=()=>{es.close();lost=true;n=0};
+}
+function send(what){fetch('/'+what,{method:'POST',headers:{'x-seat':key}}).catch(()=>lost=true)}
+btn.onclick=()=>{
+ sound();if(lost){location.reload();return}
+ if(net){send('start');return}
+ if(g.mode==='done')g=G.init();g.mode='play';btn.blur();
+};
+function shoot(i){
+ sound();if(g.mode!=='play'||g.hooks[i]?.s!=='aim')return;
+ if(net)send('fire');else G.fire(g,i);tone(320);
+}
+addEventListener('keydown',e=>{
+ if(e.repeat)return;
+ if(e.code==='Enter'&&['ready','done'].includes(g.mode)){e.preventDefault();btn.click();return}
+ if(['KeyF','KeyJ','Space'].includes(e.code)){e.preventDefault();shoot(net?seat:Number(e.code==='KeyJ'))}
+});
+canvas.onpointerdown=e=>{e.preventDefault();shoot(net?seat:Number(e.clientX>innerWidth/2))};
+function box(x,y,w,h,r,c){ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=c;ctx.fill()}
+function circle(x,y,r,c){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=c;ctx.fill()}
+function path(a,c,w=0){ctx.beginPath();for(const [x,y]of a)ctx.lineTo(x,y);if(w){ctx.lineWidth=w;ctx.lineCap=ctx.lineJoin='round';ctx.strokeStyle=c;ctx.stroke()}else{ctx.closePath();ctx.fillStyle=c;ctx.fill()}}
+function txt(t,x,y,size,c=cream,align='center'){ctx.textAlign=align;ctx.textBaseline='middle';ctx.font='bold '+size+'px "Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif';ctx.fillStyle=c;ctx.fillText(t,x,y)}
+const bg=document.createElement('canvas');bg.width=1280;bg.height=720;
+function backdrop(){
+ const grad=ctx.createLinearGradient(0,80,0,700);grad.addColorStop(0,'#246472');grad.addColorStop(.6,'#12344e');grad.addColorStop(1,'#0b2037');box(0,0,1280,720,0,grad);
+ for(let j=0;j<9;j++){let x=j*173;path([[x,130],[x+86,130],[x-98,650],[x-220,650]],'#96ffe407')}
+ let rand=18;const rng=()=>((rand=rand*16807%2147483647)/2147483647);
+ for(let i=0;i<240;i++)circle(rng()*1280,130+rng()*540,1+2*rng(),'#9ae6e72c');
+ for(let i=0;i<42;i++){let x=i*32;path([[x-50,680],[x,610+75*rng()],[x+53,681]],'#0a1c32')}
+ for(let x of [12,49,169,402,607,718,922,1060,1233,1274]){
+   for(let j=0;j<6;j++){const d=65*rng()-32;path([[x,688],[x+d,629-52*rng()],[x+15,688]],j%2?'#1a4852':'#165364')}
+ }
+ box(0,0,1280,85,0,'#0a2032');box(0,84,1280,43,0,'#387882');
+ for(let x=0;x<1280;x+=75){path([[x,120],[x+27,116],[x+49,120],[x+75,120]],'#a1ede799',2)}
+ box(0,127,1280,16,0,'#74412e');box(0,127,1280,5,0,'#f4b26b');
+ for(let x=0;x<1280;x+=64)circle(x+11,137,2.5,'#341f28');
+ box(0,665,1280,55,0,ink);
+ txt('潮汐矿湾',30,34,29,cream,'left');txt('T I D E H O O K    /    01',32,65,13,'#8dcacb','left');
+ bg.getContext('2d').drawImage(canvas,0,0);
+}
+backdrop();
+function mineral(m,x,y,scale=1){
+ const r=m.r,k=m.k;ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+ if(['clock','lens','boost'].includes(k)){
+  const c=k==='clock'?'#8cf8c3':k==='lens'?'#94eaff':'#f8baff';
+  circle(0,0,r+7,c+'22');circle(0,0,r+2,c);circle(0,0,r-2,ink);
+  if(k==='lens'){
+    circle(-3,-3,11,c);circle(-3,-3,7,ink);path([[5,5],[13,13]],c,5);
+  }else if(k==='clock'){path([[0,-13],[0,0],[10,5]],c,4);circle(0,0,3,c)}
+  else path([[6,-16],[-11,2],[-2,2],[-6,16],[12,-3],[3,-3]],c);
+  txt(({clock:'+6 秒',lens:'辅助线',boost:'快卷'})[k],0,43,17,c);
+ }else{
+  const [a,b,c]=({ore:['#f8a347','#bc5929','#ffe593'],gold:['#ffcc4f','#d47d1e','#fff4ad'],rock:['#6b8094','#38465e','#a2bbbf'],gem:['#4fe8e2','#138abc','#d7fff4'],heart:['#fc7a84','#bb3d65','#ffd5a3']})[k];
+  if(k==='heart'){circle(0,0,r+12+3*Math.sin(g.t*4),'#ff8c8621');circle(0,0,r+5,'#f6af7a70')}
+  ctx.scale(r,r);
+  let pts=k==='gem'||k==='heart'?[[-1,-.25],[-.54,-.9],[.51,-.9],[1,-.25],[0,1]]:[[-1,-.16],[-.65,-.8],[.25,-1],[.94,-.29],[.8,.62],[0,.98],[-.82,.67]];
+  path(pts,b);path([pts[0],pts[1],pts[2],pts[3],[.18,.43]],a);path([pts[0],pts[1],pts[2],[-.39,-.26]],c);path([pts[2],pts[3],[.18,.43]],c+'87');
+  if(k==='heart'){ctx.scale(1/r,1/r);txt('双钩',0,-6,24,'#531d3a');txt('560',0,18,18,'#531d3a')}
+ }
+ ctx.restore();
+}
+function draw(){
+ ctx.drawImage(bg,0,0);
+ const ready=g.mode==='ready',done=g.mode==='done',active=!ready&&!done;
+ btn.hidden=active&&!lost;btn.disabled=!lost&&net&&n<2;btn.textContent=lost?'断线或已满 · 刷新':btn.disabled?'等待另一台设备':done?'再来一局':'开始打捞  ↵';
+ txt('团队矿值',258,30,17,'#9ec7cd','left');txt(g.score+' / '+G.goal,258,58,26,'#ffda71','left');
+ box(417,41,133,10,5,'#365564');if(g.score)box(417,41,133*Math.min(1,g.score/G.goal),10,5,'#ffda71');
+ txt(g.mode==='closing'?'收钩中':Math.ceil(g.time)+' s',640,43,35,g.time<=10?'#ff9275':cream);
+ txt(net?'局域网   '+n+'/2   '+(seat>=0?'你是 P'+(seat+1):''):'同屏双人   F  /  J',760,44,21,net?colors[seat]:colors[0],'left');
+ if(active)txt([g.guide?'辅助线':'',g.fast>g.t?'快卷 '+Math.ceil(g.fast-g.t)+'s':''].join('  '),1240,44,20,cream,'right');
+ for(const m of g.items)if(['free','wait'].includes(m.state))mineral(m,m.x,m.y);
+ if(g.joint)mineral(g.items[g.joint.id],640,521-370*(g.t-g.joint.start)/1.35);
+ for(const [i,h]of g.hooks.entries()){
+   const x=h.x,y=G.Y,c=colors[i],dx=Math.sin(h.a),dy=Math.cos(h.a);
+   let X=x+dx*h.d,Y=y+dy*h.d;
+   if(h.s==='pair'){X=640;Y=521-370*(g.t-g.joint.start)/1.35}
+   if(h.s==='aim'&&(g.guide||ready)){
+     const d=g.guide?G.cast(g,h).dist:100;
+     ctx.setLineDash([6,9]);path([[x,y],[x+dx*d,y+dy*d]],c,2.5);ctx.setLineDash([]);
+     if(g.guide)circle(x+dx*d,y+dy*d,5,c)
+   }
+   path([[x,y],[X,Y]],ink,6);path([[x,y],[X,Y]],c,3);
+   box(x-55,95,110,35,12,ink);txt('P'+(i+1)+'   '+(net?'发射':i?'J':'F'),x,112,20,c);
+   circle(x,y,15,ink);circle(x,y,10,c);circle(x,y,4,ink);
+   if(h.s==='back'&&h.id!==-1)mineral(g.items[h.id],X,Y,.82);
+   ctx.save();ctx.translate(X,Y);ctx.rotate(-h.a);
+   for(let a of [-1,1]){let pt=[[0,-9],[a*13,1],[a*12,11],[a*6,15]];path(pt,ink,8);path(pt,c,4)}circle(0,-9,6,c);ctx.restore();
+   if(h.s==='wait')txt('接钩  '+Math.max(0,h.hold-g.t).toFixed(1),640,433,24,c);
+   if(h.until>g.t)txt(h.flash,x,212,21,c);
+ }
+ txt(net?'点击任意位置发射':'F   左钩  /  点左半屏',26,692,20,colors[0],'left');
+ txt(g.until>g.t?g.notice:'3 秒内双钩抓住红色矿心，合得 560 分',640,692,21);
+ txt(net?'空格发射':'J   右钩  /  点右半屏',1254,692,20,colors[1],'right');
+ if(done){
+   box(0,85,1280,580,0,'#051523b0');box(351,222,578,290,26,ink);
+   txt(g.score>=2800?'金章 · 双钩传奇':g.score>=2500?'银章 · 满载归港':g.score>=G.goal?'铜章 · 配额达成':'潮水涨了，再试一次',640,280,35);
+   txt(g.score+' / '+G.goal,640,352,48,'#ffdb79');
+   txt(g.hooks.map((h,i)=>'P'+(i+1)+' 命中 '+h.hits+'/'+h.shots).join('      '),640,414,22,colors[0]);
+   txt(g.paired?'合拉成功！  银章 2500 · 金章 2800':'下局合拉红色矿心，挑战金章',640,464,21,colors[1]);
+ }
+}
+let last=performance.now(),acc=0;
+function loop(now){
+ if(!net){acc+=Math.min(.2,(now-last)/1000);const score=g.score;while(acc>=1/60){G.step(g,1/60);acc-=1/60}if(g.score>score)tone(780)}
+ last=now;draw();requestAnimationFrame(loop)
+}requestAnimationFrame(loop);
+</script></html>
