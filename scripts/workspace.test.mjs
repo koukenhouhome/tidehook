@@ -106,7 +106,8 @@ after(() => rmSync(template, { recursive: true, force: true }));
 
 beforeEach(() => {
   // Git reports real paths, and the macOS temp folder sits behind a symlink (/var -> /private/var).
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'workspace-')));
+  // realpathSync.native expands Windows 8.3 short names (RUNNER~1 on GitHub runners); Git reports long names.
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'workspace-')));
   cpSync(template, root, { recursive: true });
   primary = join(root, 'repo');
   remote = join(root, 'remote.git');
