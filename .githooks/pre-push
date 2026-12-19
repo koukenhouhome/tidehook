@@ -1,0 +1,27 @@
+#!/bin/sh
+# Refuses every push whose target is main, whatever the local branch is called: `git push` while
+# on main, `git push origin HEAD:main`, and deleting main. Commits reach main only when GitHub
+# squash-merges a pull request (Wakarito ADR 0016, adopted by ADR 0003).
+# Then confirms that gh, Git's credential helper here, is signed in as the repository's account
+# (ADR 0003 rule 4).
+#
+# Git feeds one line per ref on stdin: <local ref> <local sha> <remote ref> <remote sha>.
+# The main check is plain POSIX sh on purpose: it must keep working when Node is not on PATH.
+
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    cat >&2 <<'EOF'
+已拒绝：不能推送到 main。
+main 只接受 GitHub 上合并的 PR。请推送 Issue 的分支并写明分支名：
+  git push -u origin <类型>/<Issue 编号>-<英文名>
+EOF
+    exit 1
+  fi
+done
+
+script="$(dirname "$0")/../scripts/git-hooks.mjs"
+if ! command -v node >/dev/null 2>&1 || [ ! -f "$script" ]; then
+  echo "已拒绝：找不到 node 或 $script，无法核对推送用的 GitHub 账号。" >&2
+  exit 1
+fi
+exec node "$script" pre-push

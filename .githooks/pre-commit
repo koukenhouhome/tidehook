@@ -1,0 +1,26 @@
+#!/bin/sh
+# Refuses commits on main. Every change is made on an issue branch in its own worktree and
+# reaches main through a pull request; GitHub creates the commits on main when a PR is
+# squash-merged (Wakarito ADR 0016, adopted by ADR 0003).
+#
+# The main check is plain POSIX sh on purpose: it must keep working when Node is not on PATH.
+# The identity and e-mail checks (ADR 0002, ADR 0003 rule 4) run in Node so they can be tested;
+# without Node they refuse rather than let the commit through unchecked.
+
+branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null)
+
+if [ "$branch" = "main" ]; then
+  cat >&2 <<'EOF'
+已拒绝：不能在 main 上提交。
+所有改动都在 Issue 自己的工作树里做，再通过 PR 合并（见 docs/WORKFLOW.md）。
+新建工作树：在主目录运行 node scripts/workspace.mjs start <Issue 编号> <类型> <英文名>
+EOF
+  exit 1
+fi
+
+script="$(dirname "$0")/../scripts/git-hooks.mjs"
+if ! command -v node >/dev/null 2>&1 || [ ! -f "$script" ]; then
+  echo "已拒绝：找不到 node 或 $script，无法检查提交者身份和邮箱地址（ADR 0002）。" >&2
+  exit 1
+fi
+exec node "$script" pre-commit

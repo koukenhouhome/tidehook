@@ -1,0 +1,26 @@
+version: 2
+updates:
+  # The npm workspaces through the root package-lock.json (ADR 0005); for now only Prettier.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    # Node stays on 24 until every repository moves to 26 together (ADR 0005 rule 4); types for a
+    # newer Node would describe APIs the runtime does not have.
+    ignore:
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
