@@ -311,6 +311,13 @@ describe('acceptance code blocks read only variables they set (Wakarito #126)', 
     assert.deepStrictEqual(checkEnvReads(['- [ ] 1. 启动', fenced(code)].join('\n')), []);
   });
 
+  it('rejects a read on the right-hand side of the first assignment', () => {
+    const code = ["$env:TIDEHOOK_OUTPUT_DIR = Join-Path $env:TIDEHOOK_OUTPUT_DIR 'x'"];
+    assertProblems(checkEnvReads(['- [ ] 1. 启动', fenced(code)].join('\n')), [
+      '第 1 项的代码块读取了 $env:TIDEHOOK_OUTPUT_DIR',
+    ]);
+  });
+
   it('rejects a read that comes before the assignment in the same block', () => {
     const code = [
       'Remove-Item -Recurse $env:TIDEHOOK_USER_DATA_DIR',

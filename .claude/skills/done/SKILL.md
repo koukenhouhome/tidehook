@@ -47,7 +47,7 @@ git pull --ff-only                      # run the latest script: the merged PR m
 node scripts/workspace.mjs done <编号>
 ```
 
-先同步主目录，是因为运行的是主目录里的脚本；不同步的话，用的还是合并之前的版本。主目录不在 `main` 上或有改动时 `git pull --ff-only` 会失败：停下来告诉用户。
+先同步主目录，是因为运行的是主目录里的脚本；不同步的话，用的还是合并之前的版本。`git pull --ff-only` 不会因为有未提交的改动或不在 `main` 上就失败，所以运行之前先确认：`git branch --show-current` 是 `main`，`git status --short` 没有输出。不满足，或 `git pull --ff-only` 失败时，停下来告诉用户。
 
 脚本只在以下条件都满足时才删除，否则拒绝并说明原因：
 
@@ -69,7 +69,7 @@ Windows 上 `git worktree remove` 不删目录联接（npm 在 `node_modules` �
 ## 4. 汇报
 
 - 完成了哪些合并后的检查；
-- 里程碑：用 `gh issue view <编号> --json milestone --jq .milestone` 看这个 Issue 的里程碑（没有则跳过）；再用 `gh api repos/{owner}/{repo}/milestones --jq '.[] | select(.title=="<名称>") | [.number, .open_issues, .closed_issues] | @tsv'` 查。未关闭数为 0 时，提示用户这个里程碑的 Issue 已全部关闭，是否关闭由用户决定；**不要自行关闭里程碑**（`gh api -X PATCH .../milestones/<号> -f state=closed` 只在用户明确要求后运行）；
+- 里程碑：用 `gh issue view <编号> --json milestone --jq .milestone` 看这个 Issue 的里程碑（没有则跳过）；再用 `gh api 'repos/{owner}/{repo}/milestones' --jq '.[] | select(.title=="<名称>") | [.number, .open_issues, .closed_issues] | @tsv'` 查。未关闭数为 0 时，提示用户这个里程碑的 Issue 已全部关闭，是否关闭由用户决定；**不要自行关闭里程碑**（`gh api -X PATCH .../milestones/<号> -f state=closed` 只在用户明确要求后运行）；
 - 删除了哪个工作树和分支，主目录是否已同步；脚本提示本地分支落后于 PR 的最新提交时，转告用户：验收时工作树可能没有按 `docs/WORKFLOW.md` 第 4 节第 1 步同步；
 - `git worktree list` 的现状；
 - PR“风险与后续”里还没处理的后续事项（要另开 Issue 的先问用户）；

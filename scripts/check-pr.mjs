@@ -232,12 +232,19 @@ export function checkEnvReads(content) {
 function unsetReads(code) {
   /** @type {Map<string, number>} name → offset of its first assignment */
   const firstAssign = new Map();
+  /** @type {Set<number>} offsets of assignment targets, which are writes, not reads */
+  const targets = new Set();
   for (const m of code.matchAll(ENV_ASSIGN)) {
+    targets.add(m.index);
     const name = m[1]?.toUpperCase() ?? '';
-    if (!firstAssign.has(name)) firstAssign.set(name, m.index);
+    // The variable counts as set only after its whole line: `$env:X = Join-Path $env:X 'a'` reads
+    // the old value on the right-hand side.
+    const lineEnd = code.indexOf('\n', m.index);
+    if (!firstAssign.has(name)) firstAssign.set(name, lineEnd === -1 ? code.length : lineEnd);
   }
   const unset = new Set();
   for (const m of code.matchAll(ENV_REF)) {
+    if (targets.has(m.index)) continue;
     const name = m[1]?.toUpperCase() ?? '';
     const assignedAt = firstAssign.get(name);
     if (assignedAt === undefined || m.index < assignedAt) unset.add(name);

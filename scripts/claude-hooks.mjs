@@ -372,11 +372,29 @@ function refuseGit(words, dir, place) {
     args.some((arg) => ['-f', '--force', '-m', '-M', '--move'].includes(arg));
   if (!CHANGES_CHECKOUT.has(subcommand) && !movesBranch) return undefined;
   if (isReadOnlyUse(subcommand, args)) return undefined;
-  // Fast-forwarding main to origin/main is the one way the primary checkout moves.
-  if ((subcommand === 'pull' || subcommand === 'merge') && args.includes('--ff-only')) {
-    return undefined;
-  }
+  // Fast-forwarding main to origin/main is the one way the primary checkout moves: `git pull
+  // --ff-only [origin [main]]` or `git merge --ff-only origin/main`, nothing else (a local issue
+  // branch would otherwise fast-forward main without any hook noticing).
+  if (isSyncWithOriginMain(subcommand, args)) return undefined;
   return `已拒绝：不能在主目录里运行 git ${subcommand}。${USE_WORKTREE}`;
+}
+
+/**
+ * @param {string} subcommand
+ * @param {string[]} args
+ */
+function isSyncWithOriginMain(subcommand, args) {
+  if (!args.includes('--ff-only')) return false;
+  const targets = args.filter((arg) => !arg.startsWith('-'));
+  if (subcommand === 'merge') return targets.length === 1 && targets[0] === 'origin/main';
+  if (subcommand === 'pull') {
+    return (
+      targets.length === 0 ||
+      (targets[0] === 'origin' &&
+        (targets.length === 1 || (targets.length === 2 && targets[1] === 'main')))
+    );
+  }
+  return false;
 }
 
 /**
@@ -490,7 +508,11 @@ export function askPrototypeEdit(filePath, cwd, rootOf = checkoutRoot) {
   const root = rootOf(dirname(file));
   if (root === undefined) return undefined;
   const path = relative(root, file);
-  if (path.split(/[\\/]/)[0] !== PROTOTYPE_DIR) return undefined;
+  const first = path.split(/[\\/]/)[0] ?? '';
+  // Windows file names ignore case: Prototype/game.js is the same file as prototype/game.js.
+  const same =
+    process.platform === 'win32' ? first.toLowerCase() === PROTOTYPE_DIR : first === PROTOTYPE_DIR;
+  if (!same) return undefined;
   return `要修改冻结的原型 ${file}。原型冻结在 prototype/，只有专门的 Issue（标签 area:prototype）才改（ADR 0005 第 7 条）。确认这次修改属于这样的 Issue 再批准。`;
 }
 

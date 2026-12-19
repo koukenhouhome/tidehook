@@ -354,8 +354,12 @@ export function done({ cwd, issue, mergedPrs = findMergedPrs }) {
   mustGit(primary, ['fetch', '--quiet', '--prune', 'origin']);
   const onMain = git(primary, ['symbolic-ref', '--quiet', '--short', 'HEAD']).stdout === 'main';
   const clean = mustGit(primary, ['status', '--porcelain']) === '';
+  // `merge --ff-only` also succeeds when main is ahead of origin/main; synced means equal.
   const synced =
-    onMain && clean && git(primary, ['merge', '--quiet', '--ff-only', 'origin/main']).ok;
+    onMain &&
+    clean &&
+    git(primary, ['merge', '--quiet', '--ff-only', 'origin/main']).ok &&
+    mustGit(primary, ['rev-parse', 'HEAD']) === mustGit(primary, ['rev-parse', 'origin/main']);
   return {
     path,
     branch,

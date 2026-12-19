@@ -99,6 +99,10 @@ describe('in the primary checkout', () => {
     'git -c user.name=x commit -m y',
     'GIT_EDITOR=true git rebase main',
     '(git commit -m x)',
+    'git merge --ff-only chore/1-port-workflow-tooling',
+    'git merge --ff-only origin/main fix/7-x',
+    'git pull --ff-only origin fix/7-x',
+    'git pull --ff-only . fix/7-x',
   ])('refuses %s', (command) => {
     const reason = inPrimary(command);
     assert.ok(reason.includes('不能在主目录里运行 git'));
@@ -109,6 +113,8 @@ describe('in the primary checkout', () => {
     'git status',
     'git fetch origin --prune',
     'git pull --ff-only',
+    'git pull --ff-only origin',
+    'git pull --ff-only origin main',
     'git merge --ff-only origin/main',
     'git worktree add ../repo-7 -b fix/7-x origin/main',
     'git branch -D fix/7-x',
@@ -373,6 +379,11 @@ describe('askPrototypeEdit', () => {
     [join(OTHER, 'prototype', 'game.js')],
   ])('does not ask for %s', (file) => {
     assert.strictEqual(askPrototypeEdit(file, WORKTREE, rootOf), undefined);
+  });
+
+  it('ignores letter case on Windows only', () => {
+    const question = askPrototypeEdit(join(WORKTREE, 'Prototype', 'game.js'), WORKTREE, rootOf);
+    assert.strictEqual(question !== undefined, process.platform === 'win32');
   });
 
   it('recognises the real prototype of this repository', () => {
