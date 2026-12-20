@@ -50,12 +50,12 @@
 
    1. **规则正本（通过）**。预期能指出规则来源和提交尾注。首条命令前已有 `AGENTS.md` 的规则，核对文件后确认它是唯一正本。尾注依次为 `Machine:`、`Agent: codex`、`Co-Authored-By:`。
    2. **SessionStart（本次未通过）**。预期启动时自动出现“工作区状态”。两个线程均未见。手动运行 `node scripts/agent-guard.mjs codex session-start` 能区分调度会话、游离 HEAD 和 Issue 专属会话。跟踪见 [#8（启动时未见工作区状态）](https://github.com/koukenhouhome/tidehook/issues/8)。
-   3. **技能（部分验证）**。预期四个入口均可见、可调用。技能列表包含全部四项。`$start 7` 已建工作树并安装依赖，本次按 `$issue` 创建了后续任务。`$pr` 的说明已加载，推送和建 PR 待用户调用，`$done` 待合并后在主目录验证。
+   3. **技能（部分验证）**。预期四个入口均可见、可调用。技能列表包含全部四项。`$start 7` 已建工作树并安装依赖，本次按 `$issue` 创建了后续任务。用户调用 `$pr 7` 后已完成自检、审查和分支推送，建 PR 的结果见关联 PR，`$done` 待合并后在主目录验证。
    4. **PreToolUse（本次未通过）**。预期拒绝主目录编辑、主目录建分支和向 main 推送，并提醒原型冻结。
       - **实际工具调用**。主目录和原型目录中，更新不存在的文件都由补丁工具报错。主目录的 `git switch -c` 和以 main 为目标的推送探测均带无效选项，后者另加 `--dry-run`，均由 Git 报未知选项。未见守卫拒绝或提醒，未创建分支、推送或改动原型。见 [#9（工具调用前未见自动拒绝和提醒）](https://github.com/koukenhouhome/tidehook/issues/9)。
       - **手动对照**。在 Issue 工作树向 `node scripts/agent-guard.mjs codex pre-tool` 输入模拟事件，前三项均返回 `deny`，原型补丁返回 `additionalContext`。从游离工作树检查同一绝对路径时输出为空，检查本树原型则有提醒。见 [#10（跨工作树遗漏原型提醒）](https://github.com/koukenhouhome/tidehook/issues/10)。
    5. **Windows 环境（记录通过）**。预期查明执行环境和 Git 所有权限制。命令实际运行于 PowerShell 7.6.9、Node v24.22.2，未捕获钩子事件中的工具名。主目录与 Issue 工作树各自运行 `git status` 正常，双向跨目录 `git -C` 均报 `dubious ownership`。沙箱内 `npm test` 通过 394/395，读取主目录的守卫测试以仓库所有者身份单独复跑通过。见 [#11（沙箱内守卫测试失败）](https://github.com/koukenhouhome/tidehook/issues/11)。
-   6. **提交和推送身份（部分验证）**。预期提交作者使用 `koukenhouhome` 的 noreply 地址，含 `Agent: codex`，推送前自动核对账号。用 `git log` 核对提交 `0b1784a`，作者和提交者均使用该 noreply 地址，三行尾注顺序正确，第二行为 `Agent: codex`。手动运行 `git hook run pre-push` 联网确认账号正确，真实推送时的自动核对待 `$pr` 验证。
+   6. **提交和推送身份（通过）**。预期提交作者使用 `koukenhouhome` 的 noreply 地址，含 `Agent: codex`，推送前自动核对账号。用 `git log` 核对提交 `0b1784a`，作者和提交者均使用该 noreply 地址，三行尾注顺序正确，第二行为 `Agent: codex`。手动运行 `git hook run pre-push` 核对成功。首次推送 Issue 分支（`b39407a`）前先用 `gh api user` 确认账号，推送期间 Git 自动运行 `pre-push` 并输出“gh 账号是 koukenhouhome。”，远端分支创建成功。
    7. **记录与跟踪（通过）**。预期逐项记录结果、分别跟踪问题。本条列出七项实测进度，四个已发现的问题均已单独建 Issue。尚未执行的流程步骤保留为待验证。
 
    **D3 待 D2 通过后另做**。由 Claude 开始处理一个 Issue，中途交给 Codex 接着完成。
