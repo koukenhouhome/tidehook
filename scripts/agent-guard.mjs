@@ -23,7 +23,7 @@
 // A hook that breaks must not stop all work: every unexpected error ends in "no decision".
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { dirname, isAbsolute, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { issueOfBranch, listWorktrees } from './workspace.mjs';
 
@@ -99,10 +99,26 @@ export function placeOf(dir) {
     '--git-dir',
     '--git-common-dir',
   ]);
-  if (!result.ok) return 'elsewhere';
+  if (!result.ok) return placeByPath(nearestExisting(dir), ownCommonDir());
   const [gitDir, commonDir] = result.stdout.split('\n').map(canonical);
   if (!commonDir || commonDir !== ownCommonDir()) return 'elsewhere';
   return gitDir === commonDir ? 'primary' : 'worktree';
+}
+
+/**
+ * Where a directory is when Git will not say: Codex's sandbox runs as another Windows user, and
+ * Git then refuses to look into the primary checkout ("dubious ownership"). The primary checkout
+ * is still the folder that holds this repository's shared `.git`, so a directory inside it is
+ * judged by its path. Worktrees are its siblings, never inside it.
+ * @param {string} dir an existing directory
+ * @param {string | undefined} commonDir this repository's shared `.git` folder, canonical
+ * @returns {Place} never `worktree`: a worktree Git cannot read is left alone
+ */
+export function placeByPath(dir, commonDir) {
+  if (commonDir === undefined) return 'elsewhere';
+  const primary = dirname(commonDir);
+  const path = canonical(dir);
+  return path === primary || path.startsWith(primary + sep) ? 'primary' : 'elsewhere';
 }
 
 /**
@@ -517,12 +533,20 @@ export function* commandsIn(command, cwd, shell = 'bash') {
  * @returns {string[]} absolute paths
  */
 export function patchedFiles(command, cwd, shell = 'bash') {
-  const run = [...commandsIn(command, cwd, shell)].find(({ name }) => name === 'apply_patch');
-  if (!run) return [];
-  return patchPaths(command).flatMap((path) => {
-    const given = fromMsysPath(path);
-    if (isAbsolute(given)) return [resolve(given)];
-    return run.dir === undefined ? [] : [resolve(run.dir, given)];
+  const runs = [...commandsIn(command, cwd, shell)].filter(({ name }) => name === 'apply_patch');
+  if (runs.length === 0) return [];
+  // Each `*** Begin Patch` starts the patch of the next apply_patch, in order. When the counts do
+  // not match, a relative path is judged in every directory an apply_patch runs in.
+  const parts = command.split(/^[ \t]*\*\*\* Begin Patch[ \t]*\r?$/m);
+  const patches = parts.length > 1 ? parts.slice(1) : [command];
+  const paired = parts.length > 1 && patches.length === runs.length;
+  return patches.flatMap((patch, index) => {
+    const dirs = paired ? [runs[index]?.dir] : runs.map(({ dir }) => dir);
+    return patchPaths(patch).flatMap((path) => {
+      const given = fromMsysPath(path);
+      if (isAbsolute(given)) return [resolve(given)];
+      return dirs.flatMap((dir) => (dir === undefined ? [] : [resolve(dir, given)]));
+    });
   });
 }
 
@@ -624,9 +648,19 @@ const SHELL_WRAPPERS = new Map([
 ]);
 
 /**
- * Reads a command given as an argument list, as in `["bash", "-lc", "git push origin main"]`: the
- * script after a shell's `-c`/`-lc`/`-Command` is what runs, in that shell. Any other list is
- * read as its words joined by spaces.
+ * Quotes one argument for bash, so that joining an argument list keeps its boundaries.
+ * @param {string} word
+ */
+function quoteForBash(word) {
+  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * Reads a command given as an argument list, as in `["bash", "-lc", "git push origin main"]`. After
+ * a shell's `-c`/`-lc`, the next argument is the script, in bash; after PowerShell's `-Command`,
+ * all the remaining arguments are, joined by spaces as PowerShell joins them. Any other list runs
+ * directly, with no shell: its arguments are quoted and read as one bash statement, so that a
+ * path with spaces stays one word.
  * @param {unknown[]} argv
  * @returns {{ text: string, shell?: 'bash' | 'powershell' } | undefined}
  */
@@ -636,9 +670,11 @@ function fromArgv(argv) {
   const shell = SHELL_WRAPPERS.get(commandName(words[0] ?? ''));
   const flag = words.findIndex((word, index) => index > 0 && /^-(l?c|lc|command)$/i.test(word));
   if (shell && flag !== -1 && words[flag + 1] !== undefined) {
-    return { text: words[flag + 1] ?? '', shell: /** @type {'bash' | 'powershell'} */ (shell) };
+    return shell === 'powershell'
+      ? { text: words.slice(flag + 1).join(' '), shell: 'powershell' }
+      : { text: words[flag + 1] ?? '', shell: 'bash' };
   }
-  return { text: words.join(' ') };
+  return { text: words.map(quoteForBash).join(' '), shell: 'bash' };
 }
 
 /** Claude Code's file tools and where they keep the path. */
@@ -706,6 +742,20 @@ export function readToolCall(agent, toolName, toolInput) {
  */
 
 /**
+ * @template T
+ * @param {(key: string) => T} fn
+ * @returns {(key: string) => T} the same function, asked at most once per key
+ */
+function memo(fn) {
+  /** @type {Map<string, T>} */
+  const answers = new Map();
+  return (key) => {
+    if (!answers.has(key)) answers.set(key, fn(key));
+    return /** @type {T} */ (answers.get(key));
+  };
+}
+
+/**
  * @param {Agent} agent
  * @param {ToolCall} call
  * @param {string} cwd
@@ -713,7 +763,11 @@ export function readToolCall(agent, toolName, toolInput) {
  * @returns {Decision | undefined} undefined to stay out of the way
  */
 export function decideToolCall(agent, call, cwd, deps = {}) {
-  const { place = placeOf, ignored = isIgnored, rootOf = checkoutRoot } = deps;
+  // Each answer costs a few Git processes; a patch of many files in a few folders asks the same
+  // questions again and again, and the hook has 15 seconds.
+  const place = memo(deps.place ?? placeOf);
+  const ignored = memo(deps.ignored ?? isIgnored);
+  const rootOf = memo(deps.rootOf ?? checkoutRoot);
   // A command runs where the tool says (Codex's workdir), which need not be the session's cwd.
   const runsIn = call.workdir === undefined ? cwd : resolve(cwd, fromMsysPath(call.workdir));
   for (const { text, shell } of call.commands) {
@@ -721,8 +775,12 @@ export function decideToolCall(agent, call, cwd, deps = {}) {
     if (reason) return { decision: 'deny', reason };
   }
   const files = [
-    ...call.files,
-    ...call.commands.flatMap(({ text, shell }) => patchedFiles(text, runsIn, shell)),
+    ...new Set(
+      [
+        ...call.files,
+        ...call.commands.flatMap(({ text, shell }) => patchedFiles(text, runsIn, shell)),
+      ].map((file) => resolve(cwd, fromMsysPath(file))),
+    ),
   ];
   for (const file of files) {
     const reason = refuseEdit(file, cwd, place, ignored);

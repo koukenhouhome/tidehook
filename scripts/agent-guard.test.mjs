@@ -16,6 +16,7 @@ import {
   mergedBranches,
   parseStatements,
   patchPaths,
+  placeByPath,
   placeOf,
   readToolCall,
   refuseCommand,
@@ -672,6 +673,22 @@ describe('command line', () => {
   );
 });
 
+describe('placeByPath', () => {
+  const common = resolve('/work/repo/.git');
+  const canon = (/** @type {string} */ p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+
+  it('calls a folder inside the primary checkout primary when Git will not look', () => {
+    assert.strictEqual(placeByPath(join(PRIMARY, 'docs'), canon(common)), 'primary');
+    assert.strictEqual(placeByPath(PRIMARY, canon(common)), 'primary');
+  });
+
+  it('leaves sibling worktrees, look-alike names and unknown repositories alone', () => {
+    assert.strictEqual(placeByPath(WORKTREE, canon(common)), 'elsewhere');
+    assert.strictEqual(placeByPath(OTHER, canon(common)), 'elsewhere');
+    assert.strictEqual(placeByPath(PRIMARY, undefined), 'elsewhere');
+  });
+});
+
 describe('patchPaths', () => {
   it('reads every file marker of an apply_patch patch, in order', () => {
     const patch = [
@@ -817,6 +834,56 @@ describe('the adapter: Claude and Codex tool calls get the same decision', () =>
       shells,
     );
     assert.strictEqual(decideToolCall('codex', call, WORKTREE, deps)?.decision, 'deny');
+  });
+
+  it('reads every argument after PowerShell -Command as the script', () => {
+    const call = readToolCall('codex', 'Bash', {
+      command: ['pwsh', '-Command', 'git', 'push', 'origin', 'main'],
+    });
+    assert.strictEqual(decideToolCall('codex', call, WORKTREE, deps)?.decision, 'deny');
+  });
+
+  it('keeps the boundaries of a directly run argument list, spaces included', () => {
+    const call = readToolCall('codex', 'Bash', {
+      command: ['C:/Program Files/Git/cmd/git.exe', 'push', 'origin', 'main'],
+    });
+    assert.strictEqual(decideToolCall('codex', call, WORKTREE, deps)?.decision, 'deny');
+    const moved = readToolCall('codex', 'Bash', {
+      command: ['git', '-C', `${P}/a dir/..`, 'commit', '-m', "it's"],
+    });
+    assert.strictEqual(decideToolCall('codex', moved, WORKTREE, deps)?.decision, 'deny');
+  });
+
+  it('pairs each patch with the apply_patch that runs it, in its own directory', () => {
+    const command = [
+      "apply_patch <<'A'",
+      '*** Begin Patch',
+      '*** Update File: docs/x.md',
+      '*** End Patch',
+      'A',
+      "cd prototype && apply_patch <<'B'",
+      '*** Begin Patch',
+      '*** Update File: game.js',
+      '*** End Patch',
+      'B',
+    ].join('\n');
+    assert.strictEqual(decideShell('codex', command, WORKTREE)?.decision, 'remind');
+  });
+
+  it('asks Git about each folder once, however many files a patch has', () => {
+    /** @type {string[]} */
+    const asked = [];
+    const counting = (/** @type {string} */ dir) => (asked.push(dir), place(dir));
+    const lines = Array.from({ length: 160 }, (_, i) => `*** Add File: docs/f${i}.md\n+x`);
+    const call = readToolCall('codex', 'apply_patch', {
+      command: `*** Begin Patch\n${lines.join('\n')}\n*** End Patch\n`,
+    });
+    assert.strictEqual(call.files.length, 160);
+    assert.strictEqual(
+      decideToolCall('codex', call, WORKTREE, { ...deps, place: counting }),
+      undefined,
+    );
+    assert.deepStrictEqual(asked, [join(WORKTREE, 'docs')]);
   });
 
   it('reads any other argument list as its words', () => {
