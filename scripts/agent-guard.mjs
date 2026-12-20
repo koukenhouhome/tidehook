@@ -1,15 +1,24 @@
 // @ts-check
-// Claude Code hooks for this repository (Wakarito ADR 0016, adopted by ADR 0003, layer 4), wired up in .claude/settings.json.
+// The agent guard: tool hooks for this repository shared by Claude Code and Codex (Wakarito ADR
+// 0016, adopted by ADR 0003; ADR 0004 rule 4), wired up in .claude/settings.json and
+// .codex/hooks.json.
 //
-//   node scripts/claude-hooks.mjs pre-command     PreToolUse for Bash and PowerShell
-//   node scripts/claude-hooks.mjs pre-edit        PreToolUse for Edit, Write and NotebookEdit; also asks
-//                                                 the user before an edit of the frozen prototype
-//   node scripts/claude-hooks.mjs session-start   SessionStart: describes the workspace
+//   node scripts/agent-guard.mjs <claude|codex> pre-tool        PreToolUse for commands and edits
+//   node scripts/agent-guard.mjs <claude|codex> session-start   SessionStart: describes the workspace
 //
 // The hooks refuse, before anything runs, what the workflow forbids: editing or changing branches
 // in the primary checkout, pushing to main, merging pull requests and switching GitHub accounts.
-// They read the command text, which cannot see through every way of writing a command, so they are
-// an early, explanatory check. The Git hooks in .githooks remain the real barrier.
+// Before an edit of the frozen prototype they ask the user (Claude) or remind the agent (Codex,
+// which does not support "ask"; #3 decision 2).
+//
+// An adapter (readToolCall) turns each agent's tool call into the same two things: the files it
+// wants to change and the command text with the shells it may run in. The two agents differ in
+// one place: Codex edits files with apply_patch, whose file paths are in the patch text. The rules
+// below the adapter know nothing about which agent is asking.
+//
+// The hooks read the command text, which cannot see through every way of writing a command, so
+// they are an early, explanatory check, not an enforcement boundary (the Codex documentation says
+// the same of its hooks). The Git hooks in .githooks and the protect-main ruleset are the barrier.
 //
 // A hook that breaks must not stop all work: every unexpected error ends in "no decision".
 import { spawnSync } from 'node:child_process';
@@ -22,6 +31,25 @@ import { issueOfBranch, listWorktrees } from './workspace.mjs';
  * Where a directory is, relative to this repository.
  * @typedef {'primary' | 'worktree' | 'elsewhere'} Place
  */
+
+/**
+ * Which agent runs the hook. Both read AGENTS.md; they differ in tool names and entry points.
+ * @typedef {'claude' | 'codex'} Agent
+ */
+
+/** @param {string | undefined} value */
+export function asAgent(value) {
+  return value === 'claude' || value === 'codex' ? value : undefined;
+}
+
+/**
+ * How an agent calls one of the workflow skills: `/start` in Claude Code, `$start` in Codex.
+ * @param {Agent} agent
+ * @param {string} skill
+ */
+export function entry(agent, skill) {
+  return `${agent === 'codex' ? '$' : '/'}${skill}`;
+}
 
 /**
  * @param {string} cwd
@@ -309,7 +337,7 @@ function isReadOnlyUse(subcommand, args) {
 }
 
 const USE_WORKTREE =
-  '主目录永远停在 main，不在里面编辑、提交或切换分支。请在 Issue 的工作树里做：node scripts/workspace.mjs start <Issue 编号> <类型> <英文名>（或 /start <编号>），然后先进入工作树目录再运行命令。';
+  '主目录永远停在 main，不在里面编辑、提交或切换分支。请在 Issue 的工作树里做：node scripts/workspace.mjs start <Issue 编号> <类型> <英文名>（或技能 start：Claude Code 里是 /start <编号>，Codex 里是 $start <编号>），然后先进入工作树目录再运行命令。';
 
 /**
  * @param {string[]} args the words after `git push`
@@ -412,7 +440,7 @@ function refuseGh(words, here) {
     )
     .map((word) => word.toLowerCase());
   if (group === 'auth' && (action === 'login' || action === 'logout' || action === 'switch')) {
-    return `已拒绝：gh auth ${action} 由用户本人操作。GitHub 账号的登录和切换不由 Claude 执行。`;
+    return `已拒绝：gh auth ${action} 由用户本人操作。GitHub 账号的登录和切换不由代理执行。`;
   }
   if (group === 'pr' && action === 'merge' && here !== 'elsewhere') {
     return '已拒绝：合并 PR 由用户执行（验收清单全部勾选、检查全部通过之后）。';
@@ -429,6 +457,28 @@ function refuseGh(words, here) {
  * @returns {string | undefined} the reason for refusing, or undefined to stay out of the way
  */
 export function refuseCommand(command, cwd, place = placeOf, shell = 'bash') {
+  for (const { words, name, dir } of commandsIn(command, cwd, shell)) {
+    const reason =
+      name === 'git'
+        ? refuseGit(words, dir, place)
+        : name === 'gh'
+          ? refuseGh(words, dir === undefined ? 'elsewhere' : place(dir))
+          : undefined;
+    if (reason) return reason;
+  }
+  return undefined;
+}
+
+/**
+ * The statements of a command line that run a program, each with the directory it runs in.
+ * Follows `cd`, `pushd` and `popd` (and their PowerShell names) and skips them.
+ * @param {string} command
+ * @param {string} cwd
+ * @param {'bash' | 'powershell'} [shell]
+ * @returns {Generator<{ words: string[], name: string, dir: string | undefined }>} dir is
+ *   undefined once the text no longer says where the statement runs
+ */
+export function* commandsIn(command, cwd, shell = 'bash') {
   /** @type {string | undefined} undefined once the text no longer says where we are */
   let dir = resolve(cwd);
   /** @type {(string | undefined)[]} */
@@ -451,15 +501,29 @@ export function refuseCommand(command, cwd, place = placeOf, shell = 'bash') {
       dir = pushed.pop();
       continue;
     }
-    const reason =
-      name === 'git'
-        ? refuseGit(words, dir, place)
-        : name === 'gh'
-          ? refuseGh(words, dir === undefined ? 'elsewhere' : place(dir))
-          : undefined;
-    if (reason) return reason;
+    yield { words, name, dir };
   }
-  return undefined;
+}
+
+/**
+ * The files a command changes by running `apply_patch` on a patch written into it, as in
+ * `apply_patch <<'EOF' … EOF` (#3 decision 4). Only a command that runs `apply_patch` counts:
+ * printing a patch (`cat <<'EOF'`) changes nothing. Relative paths are taken from the directory
+ * `apply_patch` runs in, after any `cd`; when the text does not say which directory that is,
+ * only absolute paths can be judged.
+ * @param {string} command
+ * @param {string} cwd
+ * @param {'bash' | 'powershell'} [shell]
+ * @returns {string[]} absolute paths
+ */
+export function patchedFiles(command, cwd, shell = 'bash') {
+  const run = [...commandsIn(command, cwd, shell)].find(({ name }) => name === 'apply_patch');
+  if (!run) return [];
+  return patchPaths(command).flatMap((path) => {
+    const given = fromMsysPath(path);
+    if (isAbsolute(given)) return [resolve(given)];
+    return run.dir === undefined ? [] : [resolve(run.dir, given)];
+  });
 }
 
 /**
@@ -494,15 +558,18 @@ function checkoutRoot(dir) {
 export const PROTOTYPE_DIR = 'prototype';
 
 /**
- * Decides whether editing a file needs the user's confirmation: files of the frozen prototype in
+ * Decides whether editing a file needs a word about the frozen prototype: files of `prototype/` in
  * any checkout of this repository. Changing the prototype needs an issue of its own (ADR 0005
- * rule 7), so the user confirms each edit instead of the hook refusing outright.
+ * rule 7), so the hook does not refuse outright. Claude asks the user to confirm each edit; Codex
+ * cannot ask (its hooks parse "ask" but do not support it), so it gets a reminder instead and the
+ * edit goes ahead (#3 decision 2).
  * @param {string} filePath
  * @param {string} cwd
  * @param {(dir: string) => string | undefined} [rootOf]
- * @returns {string | undefined} the question for the user, or undefined when no question is needed
+ * @param {Agent} [agent]
+ * @returns {string | undefined} the question or reminder, or undefined when none is needed
  */
-export function askPrototypeEdit(filePath, cwd, rootOf = checkoutRoot) {
+export function askPrototypeEdit(filePath, cwd, rootOf = checkoutRoot, agent = 'claude') {
   const given = fromMsysPath(filePath);
   const file = isAbsolute(given) ? resolve(given) : resolve(cwd, given);
   const root = rootOf(dirname(file));
@@ -513,7 +580,118 @@ export function askPrototypeEdit(filePath, cwd, rootOf = checkoutRoot) {
   const same =
     process.platform === 'win32' ? first.toLowerCase() === PROTOTYPE_DIR : first === PROTOTYPE_DIR;
   if (!same) return undefined;
-  return `要修改冻结的原型 ${file}。原型冻结在 prototype/，只有专门的 Issue（标签 area:prototype）才改（ADR 0005 第 7 条）。确认这次修改属于这样的 Issue 再批准。`;
+  const rule = `原型冻结在 prototype/，只有专门的 Issue（标签 area:prototype）才改（ADR 0005 第 7 条）。`;
+  return agent === 'codex'
+    ? `提醒：这次修改了冻结的原型 ${file}。${rule}这个 Issue 不带 area:prototype 时，立即撤回这处修改，并告诉用户。`
+    : `要修改冻结的原型 ${file}。${rule}确认这次修改属于这样的 Issue 再批准。`;
+}
+
+/**
+ * The file paths an apply_patch patch touches: the targets of `*** Add File:`, `*** Update File:`,
+ * `*** Delete File:` and `*** Move to:` (grammar in the Codex source, codex-rs/apply-patch). The
+ * patch may be wrapped in a here-document (`apply_patch <<'EOF' … EOF`), and Codex's parser allows
+ * spaces around the markers, so markers are found on any line, indented or not.
+ * @param {string} text a patch, or a command that may contain one
+ * @returns {string[]}
+ */
+export function patchPaths(text) {
+  return [
+    ...text.matchAll(
+      /^[ \t]*\*\*\* (?:Add File|Update File|Delete File|Move to): *(.*?)[ \t]*\r?$/gm,
+    ),
+  ]
+    .map((match) => match[1] ?? '')
+    .filter((path) => path !== '');
+}
+
+/**
+ * What a tool call wants to do, in the same terms for both agents.
+ * @typedef {object} ToolCall
+ * @property {string[]} files the files it would change, as written (absolute or relative to cwd)
+ * @property {{ text: string, shell: 'bash' | 'powershell' }[]} commands the command text, once per
+ *   shell it may run in
+ */
+
+/** Claude Code's file tools and where they keep the path. */
+const CLAUDE_FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
+
+/**
+ * The adapter: reads a tool call of either agent.
+ *
+ * - Claude: `Edit`/`Write`/`NotebookEdit` name one file; `Bash` runs in Git Bash and `PowerShell`
+ *   in PowerShell.
+ * - Codex: `apply_patch` keeps the patch in `tool_input.command`; `Bash` may be either shell on
+ *   Windows (undocumented), so its command is read both ways and refused if either reading refuses
+ *   (#3 decision 1).
+ * - Either agent: a command that runs `apply_patch` on a patch written into it also counts as an
+ *   edit of the files in it (#3 decision 4); decideToolCall finds them with patchedFiles, which
+ *   needs the directory each statement runs in.
+ * @param {Agent} agent
+ * @param {string | undefined} toolName
+ * @param {unknown} toolInput
+ * @returns {ToolCall}
+ */
+export function readToolCall(agent, toolName, toolInput) {
+  /** @type {Record<string, unknown>} */
+  const input = toolInput && typeof toolInput === 'object' ? /** @type {any} */ (toolInput) : {};
+  /** @type {ToolCall} */
+  const nothing = { files: [], commands: [] };
+  if (toolName === 'apply_patch') {
+    const patch = input['command'] ?? input['input'] ?? input['patch'];
+    return typeof patch === 'string' ? { files: patchPaths(patch), commands: [] } : nothing;
+  }
+  if (toolName !== undefined && CLAUDE_FILE_TOOLS.has(toolName)) {
+    const file = input['file_path'] ?? input['notebook_path'];
+    return typeof file === 'string' ? { files: [file], commands: [] } : nothing;
+  }
+  if (toolName === 'Bash' || toolName === 'PowerShell') {
+    const raw = input['command'];
+    const text = Array.isArray(raw) ? raw.join(' ') : raw;
+    if (typeof text !== 'string') return nothing;
+    /** @type {('bash' | 'powershell')[]} */
+    const shells =
+      agent === 'codex'
+        ? ['bash', 'powershell']
+        : [toolName === 'PowerShell' ? 'powershell' : 'bash'];
+    return { files: [], commands: shells.map((shell) => ({ text, shell })) };
+  }
+  return nothing;
+}
+
+/**
+ * The decision on one tool call, with no input or output of its own.
+ * - `deny`: refuse, with the reason;
+ * - `ask`: ask the user first (Claude only);
+ * - `remind`: let it run, and add the text to the agent's context (Codex, instead of asking).
+ * @typedef {{ decision: 'deny' | 'ask' | 'remind', reason: string }} Decision
+ */
+
+/**
+ * @param {Agent} agent
+ * @param {ToolCall} call
+ * @param {string} cwd
+ * @param {{ place?: (dir: string) => Place, ignored?: (file: string) => boolean, rootOf?: (dir: string) => string | undefined }} [deps]
+ * @returns {Decision | undefined} undefined to stay out of the way
+ */
+export function decideToolCall(agent, call, cwd, deps = {}) {
+  const { place = placeOf, ignored = isIgnored, rootOf = checkoutRoot } = deps;
+  for (const { text, shell } of call.commands) {
+    const reason = refuseCommand(text, cwd, place, shell);
+    if (reason) return { decision: 'deny', reason };
+  }
+  const files = [
+    ...call.files,
+    ...call.commands.flatMap(({ text, shell }) => patchedFiles(text, cwd, shell)),
+  ];
+  for (const file of files) {
+    const reason = refuseEdit(file, cwd, place, ignored);
+    if (reason) return { decision: 'deny', reason };
+  }
+  for (const file of files) {
+    const reason = askPrototypeEdit(file, cwd, rootOf, agent);
+    if (reason) return { decision: agent === 'codex' ? 'remind' : 'ask', reason };
+  }
+  return undefined;
 }
 
 /** @param {string} file */
@@ -528,12 +706,14 @@ function isIgnored(file) {
  * A default way of working, not a rule that anything enforces.
  * @param {'primary' | 'worktree'} here where the session started
  * @param {string} branch
+ * @param {Agent} [agent] decides how the skills are written: /start or $start
  */
-export function describeRole(here, branch) {
+export function describeRole(here, branch, agent = 'claude') {
+  const [issue_, start, done] = ['issue', 'start', 'done'].map((skill) => entry(agent, skill));
   if (here === 'primary') {
-    return `- 这是调度会话：讨论、/issue、/start、/done；实现默认交给各个 Issue 的专属会话（/start 建好工作树后交接）。这是默认做法，不强制：用户要求在这个会话里处理 Issue 时，每条命令先进入工作树目录，编辑用工作树里的绝对路径。当前目录是主目录，分支：${branch}。主目录永远停在 main，不在里面编辑、提交或切换分支。`;
+    return `- 这是调度会话：讨论、${issue_}、${start}、${done}；实现默认交给各个 Issue 的专属会话（${start} 建好工作树后交接）。这是默认做法，不强制：用户要求在这个会话里处理 Issue 时，每条命令先进入工作树目录，编辑用工作树里的绝对路径。当前目录是主目录，分支：${branch}。主目录永远停在 main，不在里面编辑、提交或切换分支。`;
   }
-  const rest = `只处理这个 Issue；要处理别的 Issue，请在主目录会话里用 /start。当前目录是它的工作树，分支：${branch}。命令直接在当前目录运行，不需要先 cd；/done 在主目录会话里调用。`;
+  const rest = `只处理这个 Issue；要处理别的 Issue，请在主目录会话里用 ${start}。当前目录是它的工作树，分支：${branch}。命令直接在当前目录运行，不需要先 cd；${done} 在主目录会话里调用。`;
   const issue = issueOfBranch(branch);
   if (issue === undefined) {
     return `- 这是一个 Issue 的专属会话，${rest}分支名不符合“<类型>/<编号>-<英文名>”的约定，读不出 Issue 编号：先向用户确认是哪个 Issue。`;
@@ -591,15 +771,17 @@ export function unfinishedWorktrees(worktrees, merged, primary) {
 /**
  * The reminder lines for worktrees that were never finished with `/done`.
  * @param {{ path: string, branch: string, issue: number | undefined }[]} unfinished
+ * @param {Agent} [agent]
  * @returns {string[]} nothing when there are none
  */
-export function describeUnfinished(unfinished) {
+export function describeUnfinished(unfinished, agent = 'claude') {
   if (unfinished.length === 0) return [];
+  const done = entry(agent, 'done');
   return [
-    '- 提醒：以下工作树的分支已有合并的 PR，但还没有收尾。在旧工作树里开的会话用的是旧分支上的钩子和技能；告诉用户，并建议在这个会话里逐个运行 /done <编号>（不要自己运行）：',
+    `- 提醒：以下工作树的分支已有合并的 PR，但还没有收尾。在旧工作树里开的会话用的是旧分支上的钩子和技能；告诉用户，并建议在这个会话里逐个运行 ${done} <编号>（不要自己运行）：`,
     ...unfinished.map(
       ({ path, branch, issue }) =>
-        `  ${path}（${branch}）→ ${issue === undefined ? '分支名里读不出 Issue 编号，请用户确认' : `/done ${issue}`}`,
+        `  ${path}（${branch}）→ ${issue === undefined ? '分支名里读不出 Issue 编号，请用户确认' : `${done} ${issue}`}`,
     ),
   ];
 }
@@ -628,10 +810,10 @@ function findUnfinished(cwd, merged) {
  * In the primary checkout it also reminds of worktrees whose pull request was merged; asking
  * GitHub may fail, and then only that reminder is left out.
  * @param {string} cwd
- * @param {{ merged?: (cwd: string) => string[] | undefined }} [options]
+ * @param {{ merged?: (cwd: string) => string[] | undefined, agent?: Agent }} [options]
  * @returns {string | undefined} nothing outside this repository
  */
-export function describeWorkspace(cwd, { merged = mergedBranches } = {}) {
+export function describeWorkspace(cwd, { merged = mergedBranches, agent = 'claude' } = {}) {
   const here = placeOf(cwd);
   if (here === 'elsewhere') return undefined;
   const branch =
@@ -639,7 +821,7 @@ export function describeWorkspace(cwd, { merged = mergedBranches } = {}) {
   const changes = git(cwd, ['status', '--porcelain']).stdout;
   const worktrees = git(cwd, ['worktree', 'list']).stdout;
   const lines = ['工作区状态（由 SessionStart 钩子在会话开始时读取，之后可能变化）：'];
-  lines.push(describeRole(here, branch));
+  lines.push(describeRole(here, branch, agent));
   if (here === 'primary') {
     if (branch !== 'main') {
       lines.push('- 警告：主目录不在 main 上。先告诉用户，不要自己切换分支。');
@@ -650,7 +832,7 @@ export function describeWorkspace(cwd, { merged = mergedBranches } = {}) {
   }
   lines.push('- 工作树列表（别的会话可能正在使用其中的目录，不要改动别的 Issue 的工作树）：');
   lines.push(...worktrees.split('\n').map((line) => `  ${line}`));
-  if (here === 'primary') lines.push(...describeUnfinished(findUnfinished(cwd, merged)));
+  if (here === 'primary') lines.push(...describeUnfinished(findUnfinished(cwd, merged), agent));
   return lines.join('\n');
 }
 
@@ -662,42 +844,32 @@ async function readStdin() {
 }
 
 /**
- * @param {'deny' | 'ask'} decision
- * @param {string} reason
+ * The hook's answer on stdout. Both agents read the same shape (hookSpecificOutput with
+ * permissionDecision); a reminder goes out as additionalContext and decides nothing.
+ * @param {Decision} decision
  */
-function decide(decision, reason) {
-  console.log(
-    JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: decision,
-        permissionDecisionReason: reason,
-      },
-    }),
-  );
+export function hookOutput({ decision, reason }) {
+  const answer =
+    decision === 'remind'
+      ? { additionalContext: reason }
+      : { permissionDecision: decision, permissionDecisionReason: reason };
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', ...answer } });
 }
 
 async function main() {
-  const mode = process.argv[2];
-  /** @type {{ cwd?: string, tool_name?: string, tool_input?: Record<string, unknown> }} */
+  const agent = asAgent(process.argv[2]);
+  const mode = process.argv[3];
+  if (agent === undefined)
+    throw new Error('usage: agent-guard.mjs <claude|codex> <pre-tool|session-start>');
+  /** @type {{ cwd?: string, tool_name?: string, tool_input?: unknown }} */
   const input = JSON.parse((await readStdin()) || '{}');
   const cwd = typeof input.cwd === 'string' ? input.cwd : process.cwd();
-  const toolInput = input.tool_input ?? {};
-  if (mode === 'pre-command') {
-    const command = toolInput['command'];
-    const shell = /powershell/i.test(input.tool_name ?? '') ? 'powershell' : 'bash';
-    const reason =
-      typeof command === 'string' ? refuseCommand(command, cwd, placeOf, shell) : undefined;
-    if (reason) decide('deny', reason);
-  } else if (mode === 'pre-edit') {
-    const file = toolInput['file_path'] ?? toolInput['notebook_path'];
-    if (typeof file !== 'string') return;
-    const reason = refuseEdit(file, cwd);
-    const question = reason ? undefined : askPrototypeEdit(file, cwd);
-    if (reason) decide('deny', reason);
-    else if (question) decide('ask', question);
+  if (mode === 'pre-tool') {
+    const call = readToolCall(agent, input.tool_name, input.tool_input);
+    const decision = decideToolCall(agent, call, cwd);
+    if (decision) console.log(hookOutput(decision));
   } else if (mode === 'session-start') {
-    const context = describeWorkspace(cwd);
+    const context = describeWorkspace(cwd, { agent });
     if (context) {
       console.log(
         JSON.stringify({
@@ -712,6 +884,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // Fail open: a broken hook must never block the session. Exit code 0 with no output means
   // "no decision".
   main().catch((error) => {
-    console.error(`claude-hooks: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`agent-guard: ${error instanceof Error ? error.message : String(error)}`);
   });
 }

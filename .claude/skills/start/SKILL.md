@@ -6,6 +6,8 @@ argument-hint: <Issue 编号>
 
 要开始处理的 Issue：$ARGUMENTS
 
+两个代理共用这份技能（正本在 `.agents/skills/`，`.claude/skills/` 是 `npm run sync:skills` 生成的副本，只改正本；ADR 0004 第 3 条）。Claude Code 里用 `/start` 调用，上一行的占位符会换成调用时写的参数；Codex 里用 `$start` 调用，参数就是用户写在技能名后面的内容。文中的 `/issue`、`/start`、`/pr`、`/done` 在 Codex 里是 `$issue`、`$start`、`$pr`、`$done`；“会话”在 Codex 里是“线程”。只有一个代理能做的步骤单列小节。
+
 流程和约定以 `docs/WORKFLOW.md` 为准，本技能只说明操作步骤。用户说“开始处理 #编号”时也按这里执行。
 
 主目录（放 `.git` 文件夹的那个目录）永远停在 `main`：不在里面编辑、提交、切换分支。每个 Issue 在自己的同级工作树（worktree）里处理（Wakarito ADR 0016，ADR 0003 沿用）。
@@ -19,7 +21,7 @@ argument-hint: <Issue 编号>
    - Issue 不在这个里程碑里（或属于产品类却没有里程碑）：先停下来提醒用户，说明它属于哪个里程碑、当前最早的是哪个，请用户确认是否先做，再继续。`v0.1` 和 `v0.2` 按 ADR 0001 第 4 条可以并行，这时只说明，不必等用户确认；
    - 流程类 Issue 没有里程碑是正常的，不提醒。
 5. 验收标准还没有编号时，先按 `/issue` 的“更新”步骤补上编号。
-6. 带 `area:prototype` 的 Issue 会改冻结的原型（ADR 0005 第 7 条）：开场说明里写明，编辑 `prototype/` 时 Claude 钩子会逐次请用户确认。
+6. 带 `area:prototype` 的 Issue 会改冻结的原型（ADR 0005 第 7 条）：开场说明里写明，编辑 `prototype/` 时守卫钩子在 Claude Code 里会逐次请用户确认，在 Codex 里只给提醒（Codex 不支持“询问”，#3）。
 
 ## 2. 指派并新建工作树
 
@@ -50,10 +52,17 @@ node scripts/workspace.mjs start <编号> <类型> <英文名>
    - 画面会有变化时：改代码之前先截“修改前”（浏览器面板截图，或用户提供的截图），放进 `.work/evidence/before/`（见第 4 节）；
    - 停止点：做到 `npm run verify` 通过并汇报为止，推送和创建 PR 等用户在那个会话里调用 `/pr`；
    - 让它先运行 `git rev-parse --show-toplevel` 和 `node scripts/workspace.mjs check <编号>` 确认位置；位置不对时不要在那里改文件，并在汇报里写明实际的工作目录。
-3. **在工作树目录里新开会话**：
-   - 能新开会话时（Claude 桌面应用，有 `start_session` 工具）：第 2 节的命令前台运行结束后，在同一轮里直接新开一个会话，**必须写明工作目录**：`cwd` 填工作树目录，`use_worktree` 填 `false`（工作树已经由脚本建好，不要让应用再建一个），`context` 用 `fresh`，把开场说明作为任务交给它。用户调用 `/start` 就是要求新开会话，所以直接开（`initiation` 填 `user_asked`），不要用“先问用户”的卡片方式（`offer`）：卡片方式带不了 `cwd`，会话会开在主目录里。然后告诉用户新会话的名字。
-   - 不能新开会话时（命令行，或应用拒绝）：把工作树目录和开场说明交给用户，由用户在那个目录里开会话（命令行：先进入工作树目录，再运行 `claude`）。
+3. **在工作树目录里新开会话**：按代理分开做，见下面两个小节。
 4. **交接之后**，这个会话不再改这个 Issue 的工作树，除非用户明确要求。用户想在这个会话里直接做时也可以（不强制），按第 4 节做。
+
+### Claude Code：新开会话
+
+- 能新开会话时（Claude 桌面应用，有 `start_session` 工具）：第 2 节的命令前台运行结束后，在同一轮里直接新开一个会话，**必须写明工作目录**：`cwd` 填工作树目录，`use_worktree` 填 `false`（工作树已经由脚本建好，不要让应用再建一个），`context` 用 `fresh`，把开场说明作为任务交给它。用户调用 `/start` 就是要求新开会话，所以直接开（`initiation` 填 `user_asked`），不要用“先问用户”的卡片方式（`offer`）：卡片方式带不了 `cwd`，会话会开在主目录里。然后告诉用户新会话的名字。
+- 不能新开会话时（命令行，或应用拒绝）：把工作树目录和开场说明交给用户，由用户在那个目录里开会话（命令行：先进入工作树目录，再运行 `claude`）。
+
+### Codex：请用户新开线程
+
+Codex 不能替用户新开线程。把开场说明写好交给用户（放在回复里一个单独的代码块中，方便复制），请用户在 Codex 应用里以**工作树目录**为工作目录新开一个线程，把说明贴进去。项目钩子（`.codex/hooks.json`）在新的工作树里要用户在 Codex 里信任后才生效；钩子的命令按线程的工作目录找脚本，所以线程要开在工作树的根目录。
 
 ## 4. 之后都在工作树里做
 
@@ -63,11 +72,11 @@ node scripts/workspace.mjs start <编号> <类型> <英文名>
 - 不在主目录里编辑文件、提交或切换分支；也不要改动别的 Issue 的工作树。
 - **原型冻结**：不改 `prototype/` 下的文件，除非 Issue 带 `area:prototype`（ADR 0005 第 7 条）。
 - **“修改前”的证据**（Wakarito ADR 0032）：画面会有变化时，改代码之前截“修改前”（浏览器面板截图，或用户提供的截图），放进 `.work/evidence/before/`；和 Issue 的“现状”不一致时停下来问用户。没有截图时，“前后对比”按 `/pr` 第 3 节写“无（原因：……）”。
-- 可以在工作树的分支上提交；提交前先确认位置：`node scripts/workspace.mjs check <编号> && git add -A && git commit -F <提交信息文件>`。提交信息末尾的尾注按用户的全局指令写（`Machine:` 行放在 `Co-Authored-By:` 之前）。`pre-commit` 钩子会检查作者是不是 `koukenhouhome` 的 noreply 地址、暂存的内容里有没有真实邮箱。
+- 可以在工作树的分支上提交；提交前先确认位置：`node scripts/workspace.mjs check <编号> && git add -A && git commit -F <提交信息文件>`。提交信息末尾的尾注按 `AGENTS.md` 写（`Machine:`、`Agent:` 两行放在 `Co-Authored-By:` 之前）。`pre-commit` 钩子会检查作者是不是 `koukenhouhome` 的 noreply 地址、暂存的内容里有没有真实邮箱。
 
 ## 5. 停止点
 
 - 调度会话：交接完成后，告诉用户工作树目录、分支名和专属会话的名字，然后停下来。
 - 做实现的会话：讲解 Issue（有决策时询问并写进 Issue）→ 实现 → 在工作树里运行 `npm run verify` 并通过 → 向用户汇报改了什么、验证结果和工作树目录，然后停下来。
 
-不推送，不创建 PR：这两步只在用户调用 `/pr` 时进行。
+不推送，不创建 PR：这两步只在用户调用 `/pr` 时进行。唯一的例外：用户要求中途换代理时，按 `docs/WORKFLOW.md` 第 2 节“两个代理轮流工作”的“交出”提交并推送 Issue 分支、写交接评论，不创建 PR。

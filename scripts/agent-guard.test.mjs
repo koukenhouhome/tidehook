@@ -6,17 +6,22 @@ import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
 import {
   askPrototypeEdit,
+  decideToolCall,
   describeRole,
   describeUnfinished,
   describeWorkspace,
+  entry,
   fromMsysPath,
+  hookOutput,
   mergedBranches,
   parseStatements,
+  patchPaths,
   placeOf,
+  readToolCall,
   refuseCommand,
   refuseEdit,
   unfinishedWorktrees,
-} from './claude-hooks.mjs';
+} from './agent-guard.mjs';
 import { issueOfBranch, listWorktrees, primaryRoot } from './workspace.mjs';
 
 /** node:test has no `it.each`; this adds a table form (rows spread, %s and %j in titles). */
@@ -34,7 +39,7 @@ function each(table) {
   };
 }
 
-const SCRIPT = fileURLToPath(new URL('./claude-hooks.mjs', import.meta.url));
+const SCRIPT = fileURLToPath(new URL('./agent-guard.mjs', import.meta.url));
 const REPO = dirname(dirname(SCRIPT));
 
 // A made-up layout, so the rules can be tested without real repositories:
@@ -597,19 +602,23 @@ describe('with the real repository', () => {
 
 describe('command line', () => {
   /**
-   * Runs the script the way Claude Code does: the event as JSON on stdin.
+   * Runs the script the way the agents do: the event as JSON on stdin.
    * @param {string} mode
    * @param {string} stdin
+   * @param {string} [agent]
    */
-  function hook(mode, stdin) {
-    const result = spawnSync(process.execPath, [SCRIPT, mode], { input: stdin, encoding: 'utf8' });
+  function hook(mode, stdin, agent = 'claude') {
+    const result = spawnSync(process.execPath, [SCRIPT, agent, mode], {
+      input: stdin,
+      encoding: 'utf8',
+    });
     return { code: result.status, stdout: result.stdout.trim(), stderr: result.stderr };
   }
-  const event = (/** @type {Record<string, unknown>} */ toolInput) =>
-    JSON.stringify({ cwd: tmpdir(), tool_name: 'Bash', tool_input: toolInput });
+  const event = (/** @type {Record<string, unknown>} */ toolInput, toolName = 'Bash') =>
+    JSON.stringify({ cwd: tmpdir(), tool_name: toolName, tool_input: toolInput });
 
-  it('pre-command prints a deny decision and exits 0', () => {
-    const { code, stdout } = hook('pre-command', event({ command: 'gh auth switch' }));
+  it('pre-tool prints a deny decision and exits 0', () => {
+    const { code, stdout } = hook('pre-tool', event({ command: 'gh auth switch' }));
     assert.strictEqual(code, 0);
     assert.partialDeepStrictEqual(JSON.parse(stdout).hookSpecificOutput, {
       hookEventName: 'PreToolUse',
@@ -619,14 +628,17 @@ describe('command line', () => {
   });
 
   it('prints nothing when it has no objection', () => {
-    assert.partialDeepStrictEqual(hook('pre-command', event({ command: 'git status' })), {
+    assert.partialDeepStrictEqual(hook('pre-tool', event({ command: 'git status' })), {
       code: 0,
       stdout: '',
     });
-    assert.partialDeepStrictEqual(hook('pre-edit', event({ file_path: join(tmpdir(), 'x.txt') })), {
-      code: 0,
-      stdout: '',
-    });
+    assert.partialDeepStrictEqual(
+      hook('pre-tool', event({ file_path: join(tmpdir(), 'x.txt') }, 'Write')),
+      {
+        code: 0,
+        stdout: '',
+      },
+    );
     assert.partialDeepStrictEqual(hook('session-start', JSON.stringify({ cwd: tmpdir() })), {
       code: 0,
       stdout: '',
@@ -645,20 +657,310 @@ describe('command line', () => {
       tool_name: 'PowerShell',
       tool_input: { command: 'Set-Location C:\\Temp; gh auth logout' },
     });
-    assert.partialDeepStrictEqual(
-      JSON.parse(hook('pre-command', stdin).stdout).hookSpecificOutput,
-      {
-        permissionDecision: 'deny',
-      },
-    );
+    assert.partialDeepStrictEqual(JSON.parse(hook('pre-tool', stdin).stdout).hookSpecificOutput, {
+      permissionDecision: 'deny',
+    });
   });
 
   each(['not json', '', '{"tool_input": 5}'])(
     'fails open on unusable input %j: exit 0, no decision',
     (stdin) => {
-      const { code, stdout } = hook('pre-command', stdin);
+      const { code, stdout } = hook('pre-tool', stdin);
       assert.strictEqual(code, 0);
       assert.strictEqual(stdout, '');
     },
   );
+});
+
+describe('patchPaths', () => {
+  it('reads every file marker of an apply_patch patch, in order', () => {
+    const patch = [
+      '*** Begin Patch',
+      '*** Add File: docs/new.md',
+      '+hello',
+      '*** Update File: src/a.ts',
+      '*** Move to: src/b.ts',
+      '@@',
+      '-old',
+      '+new',
+      '*** Delete File: C:/abs/gone.txt',
+      '*** End Patch',
+    ].join('\n');
+    assert.deepStrictEqual(patchPaths(patch), [
+      'docs/new.md',
+      'src/a.ts',
+      'src/b.ts',
+      'C:/abs/gone.txt',
+    ]);
+  });
+
+  it('reads a patch inside a here-document, with CRLF line ends and indented markers', () => {
+    const command =
+      "apply_patch <<'EOF'\r\n*** Begin Patch\r\n  *** Update File: README.md  \r\n@@\r\n-a\r\n+b\r\n*** End Patch\r\nEOF\r\n";
+    assert.deepStrictEqual(patchPaths(command), ['README.md']);
+  });
+
+  it('ignores lines that only mention a marker', () => {
+    assert.deepStrictEqual(patchPaths('echo "*** Update File: x"\n+*** Add File: y'), []);
+  });
+});
+
+describe('the adapter: Claude and Codex tool calls get the same decision', () => {
+  const tracked = () => false;
+  /** @param {string} dir */
+  const rootOf = (dir) => {
+    const here = place(dir);
+    if (here === 'elsewhere') return undefined;
+    return here === 'worktree' ? WORKTREE : PRIMARY;
+  };
+  const deps = { place, ignored: tracked, rootOf };
+
+  /** A Claude edit and the Codex patch that makes the same change. */
+  const claudeEdit = (/** @type {string} */ file) =>
+    readToolCall('claude', 'Edit', { file_path: file });
+  const codexPatch = (/** @type {string} */ file) =>
+    readToolCall('codex', 'apply_patch', {
+      command: `*** Begin Patch\n*** Update File: ${file}\n@@\n-a\n+b\n*** End Patch\n`,
+    });
+
+  each([
+    ['a file of the primary checkout, relative', PRIMARY, 'docs/a.md', 'deny'],
+    ['a file of the primary checkout, absolute', WORKTREE, join(PRIMARY, 'docs', 'a.md'), 'deny'],
+    ['a file of the worktree', WORKTREE, 'docs/a.md', undefined],
+    ['a file of another project', WORKTREE, join(OTHER, 'notes.md'), undefined],
+  ])('edit of %s: %s', (_case, cwd, file, expected) => {
+    const claude = decideToolCall('claude', claudeEdit(file), cwd, deps);
+    const codex = decideToolCall('codex', codexPatch(file), cwd, deps);
+    assert.strictEqual(claude?.decision, expected);
+    assert.strictEqual(codex?.decision, expected);
+    assert.strictEqual(codex?.reason, claude?.reason);
+  });
+
+  it('refuses a patch when any one of its files, including a Move to target, is in the primary checkout', () => {
+    const call = readToolCall('codex', 'apply_patch', {
+      command: `*** Begin Patch\n*** Update File: docs/a.md\n*** Move to: ${join(PRIMARY, 'docs', 'b.md')}\n*** End Patch\n`,
+    });
+    assert.strictEqual(decideToolCall('codex', call, WORKTREE, deps)?.decision, 'deny');
+  });
+
+  it('asks Claude, and reminds Codex, before an edit of the prototype', () => {
+    const file = join(WORKTREE, 'prototype', 'game.js');
+    const claude = decideToolCall('claude', claudeEdit(file), WORKTREE, deps);
+    const codex = decideToolCall('codex', codexPatch(file), WORKTREE, deps);
+    assert.strictEqual(claude?.decision, 'ask');
+    assert.ok(claude?.reason.includes('确认这次修改属于这样的 Issue 再批准'));
+    assert.strictEqual(codex?.decision, 'remind');
+    assert.ok(codex?.reason.includes('area:prototype'));
+    assert.ok(codex?.reason.includes('撤回'));
+  });
+
+  each([
+    ['git push origin main', 'deny'],
+    ['gh auth switch', 'deny'],
+    ['git status', undefined],
+    ['git push -u origin chore/42-x', undefined],
+  ])('command %j in the worktree: %s for both agents', (command, expected) => {
+    const claude = decideToolCall(
+      'claude',
+      readToolCall('claude', 'Bash', { command }),
+      WORKTREE,
+      deps,
+    );
+    const codex = decideToolCall(
+      'codex',
+      readToolCall('codex', 'Bash', { command }),
+      WORKTREE,
+      deps,
+    );
+    assert.strictEqual(claude?.decision, expected);
+    assert.strictEqual(codex?.decision, expected);
+    assert.strictEqual(codex?.reason, claude?.reason);
+  });
+
+  it('reads a Codex command in both shells and refuses if either reading refuses', () => {
+    // Bash reads \" as an escaped quote, so the whole rest is one string and nothing runs;
+    // PowerShell does not escape with a backslash, so the string ends there and git push runs.
+    const command = 'echo "a\\" ; git push origin main ; echo "';
+    assert.deepStrictEqual(
+      readToolCall('codex', 'Bash', { command }).commands.map(({ shell }) => shell),
+      ['bash', 'powershell'],
+    );
+    assert.strictEqual(refuseCommand(command, WORKTREE, place, 'bash'), undefined);
+    assert.ok(refuseCommand(command, WORKTREE, place, 'powershell'));
+    assert.strictEqual(
+      decideToolCall('codex', readToolCall('codex', 'Bash', { command }), WORKTREE, deps)?.decision,
+      'deny',
+    );
+  });
+
+  it('reads a Claude command only in the shell of its tool', () => {
+    assert.deepStrictEqual(
+      readToolCall('claude', 'Bash', { command: 'x' }).commands.map(({ shell }) => shell),
+      ['bash'],
+    );
+    assert.deepStrictEqual(
+      readToolCall('claude', 'PowerShell', { command: 'x' }).commands.map(({ shell }) => shell),
+      ['powershell'],
+    );
+  });
+
+  /** A shell command that applies a patch to one file, after an optional cd. */
+  const shellPatch = (/** @type {string} */ file, cd = '') =>
+    `${cd}apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: ${file}\n@@\n-a\n+b\n*** End Patch\nEOF`;
+  const decideShell = (
+    /** @type {'claude' | 'codex'} */ agent,
+    /** @type {string} */ command,
+    /** @type {string} */ cwd,
+  ) => decideToolCall(agent, readToolCall(agent, 'Bash', { command }), cwd, deps);
+
+  it('treats apply_patch run from a shell command as an edit of the files in the patch', () => {
+    for (const agent of /** @type {const} */ (['claude', 'codex'])) {
+      assert.strictEqual(decideShell(agent, shellPatch('docs/x.md'), PRIMARY)?.decision, 'deny');
+      assert.strictEqual(decideShell(agent, shellPatch('docs/x.md'), WORKTREE), undefined);
+    }
+  });
+
+  it('takes relative patch paths from the directory apply_patch runs in, after a cd', () => {
+    assert.strictEqual(
+      decideShell('codex', shellPatch('game.js', 'cd prototype && '), WORKTREE)?.decision,
+      'remind',
+    );
+    assert.strictEqual(
+      decideShell('codex', shellPatch('docs/a.md', `cd ${P} && `), WORKTREE)?.decision,
+      'deny',
+    );
+    // After `cd $SOMEWHERE` the directory is unknown: only an absolute path can be judged.
+    assert.strictEqual(
+      decideShell('codex', shellPatch('docs/a.md', 'cd $X; '), WORKTREE),
+      undefined,
+    );
+    assert.strictEqual(
+      decideShell('codex', shellPatch(`${P}/docs/a.md`, 'cd $X; '), WORKTREE)?.decision,
+      'deny',
+    );
+  });
+
+  it('does not count a command that only prints a patch', () => {
+    const command =
+      "cat <<'EOF'\n*** Begin Patch\n*** Update File: prototype/game.js\n*** End Patch\nEOF";
+    for (const agent of /** @type {const} */ (['claude', 'codex'])) {
+      assert.strictEqual(decideShell(agent, command, WORKTREE), undefined);
+      assert.strictEqual(decideShell(agent, command, PRIMARY), undefined);
+    }
+  });
+
+  each([
+    ['an unknown tool', 'claude', 'Read', { file_path: 'x' }],
+    ['a command that is not text', 'codex', 'Bash', { command: 5 }],
+    ['a patch that is not text', 'codex', 'apply_patch', {}],
+    ['no input at all', 'claude', 'Edit', undefined],
+  ])('reads nothing from %s', (_case, agent, tool, input) => {
+    assert.deepStrictEqual(readToolCall(agent, tool, input), { files: [], commands: [] });
+  });
+
+  it('writes a reminder as context, and a refusal or question as a decision', () => {
+    assert.deepStrictEqual(JSON.parse(hookOutput({ decision: 'remind', reason: 'r' })), {
+      hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'r' },
+    });
+    assert.deepStrictEqual(JSON.parse(hookOutput({ decision: 'deny', reason: 'r' })), {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: 'r',
+      },
+    });
+  });
+
+  it('names the skills the way each agent calls them', () => {
+    assert.strictEqual(entry('claude', 'start'), '/start');
+    assert.strictEqual(entry('codex', 'start'), '$start');
+    assert.ok(describeRole('primary', 'main', 'codex').includes('$issue、$start、$done'));
+    assert.ok(describeRole('worktree', 'chore/3-x', 'codex').includes('$done 在主目录会话里调用'));
+    assert.ok(
+      describeUnfinished([{ path: 'p', branch: 'b', issue: 3 }], 'codex')[1]?.includes('$done 3'),
+    );
+  });
+});
+
+describe('command line, Codex format', () => {
+  /** @param {string} mode @param {unknown} event */
+  function codex(mode, event) {
+    const result = spawnSync(process.execPath, [SCRIPT, 'codex', mode], {
+      input: JSON.stringify(event),
+      encoding: 'utf8',
+    });
+    return { code: result.status, stdout: result.stdout.trim() };
+  }
+  const base = {
+    session_id: 's',
+    hook_event_name: 'PreToolUse',
+    model: 'm',
+    permission_mode: 'default',
+  };
+
+  it('denies a Bash command the same way as for Claude', () => {
+    const { code, stdout } = codex('pre-tool', {
+      ...base,
+      cwd: tmpdir(),
+      tool_name: 'Bash',
+      tool_input: { command: 'gh auth logout' },
+    });
+    assert.strictEqual(code, 0);
+    assert.partialDeepStrictEqual(JSON.parse(stdout).hookSpecificOutput, {
+      hookEventName: 'PreToolUse',
+      permissionDecision: 'deny',
+    });
+  });
+
+  it('reminds when apply_patch changes the real prototype in a worktree, and refuses in the primary checkout', () => {
+    // CI checks the repository out as a primary checkout, where every tracked file is refused
+    // first; a worktree (as on the owner's machine) gets the reminder.
+    const { code, stdout } = codex('pre-tool', {
+      ...base,
+      cwd: REPO,
+      tool_name: 'apply_patch',
+      tool_input: {
+        command: '*** Begin Patch\n*** Update File: prototype/game.js\n@@\n-a\n+b\n*** End Patch\n',
+      },
+    });
+    assert.strictEqual(code, 0);
+    const output = JSON.parse(stdout).hookSpecificOutput;
+    if (placeOf(REPO) === 'primary') {
+      assert.strictEqual(output.permissionDecision, 'deny');
+      assert.ok(output.permissionDecisionReason.includes('不能编辑主目录里的文件'));
+    } else {
+      assert.ok(output.additionalContext.includes('冻结的原型'));
+      assert.strictEqual(output.permissionDecision, undefined);
+    }
+  });
+
+  it('says nothing about an apply_patch outside this repository', () => {
+    assert.partialDeepStrictEqual(
+      codex('pre-tool', {
+        ...base,
+        cwd: tmpdir(),
+        tool_name: 'apply_patch',
+        tool_input: { command: '*** Begin Patch\n*** Add File: x.txt\n+x\n*** End Patch\n' },
+      }),
+      { code: 0, stdout: '' },
+    );
+  });
+
+  it('session-start names the Codex entries', () => {
+    const { stdout } = codex('session-start', { cwd: REPO, hook_event_name: 'SessionStart' });
+    const context = JSON.parse(stdout).hookSpecificOutput.additionalContext;
+    assert.ok(context.includes('工作区状态'));
+    assert.ok(context.includes('$start') || context.includes('$done'));
+  });
+
+  it('fails open when the agent is missing or unknown', () => {
+    for (const args of [['pre-tool'], ['gemini', 'pre-tool']]) {
+      const result = spawnSync(process.execPath, [SCRIPT, ...args], {
+        input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'gh auth logout' } }),
+        encoding: 'utf8',
+      });
+      assert.strictEqual(result.status, 0);
+      assert.strictEqual(result.stdout.trim(), '');
+    }
+  });
 });

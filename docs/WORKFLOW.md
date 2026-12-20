@@ -4,14 +4,14 @@
 
 这套流程最早在 Wakarito 仓库建立，albion-gather-lab 复制后又修过几次，本仓库以 albion-gather-lab 的版本为底座（ADR 0003）。文中“Wakarito ADR 00xx”“Wakarito #编号”指 Wakarito 仓库里的记录，那里写着这条规则的来由；和 albion-gather-lab 不同的地方集中列在最后的“与 albion-gather-lab 的差异”。
 
-四个固定入口：`/issue` → `/start <编号>` → `/pr` → `/done <编号>`。Codex 的入口（`$issue` 等）和两个代理共用的规则正本 `AGENTS.md` 在 #3 加入（ADR 0003 第 3 条、ADR 0004）；在那之前，本仓库只给 Claude Code 用。
+四个固定入口：Claude Code 里是 `/issue` → `/start <编号>` → `/pr` → `/done <编号>`，Codex 里是 `$issue` → `$start <编号>` → `$pr` → `$done <编号>`（#3，ADR 0003 第 3 条）。两个代理共用的规则正本是根目录的 `AGENTS.md`（ADR 0004 第 2 条），本文件是它的详细说明。下文写“Claude”的步骤，Codex 承担 Issue 时同样由它执行，只有一个代理能做的地方单独注明；两个代理怎么轮流见第 2 节“两个代理轮流工作”。
 
 ## 分工原则
 
 - **Issue 记录问题和决策**：是什么、为什么、选了哪个方案、做到什么程度算完成。
 - **PR 记录实现和证据**：改了什么、谁做的、怎么证明改对了、用户验收是否通过。
 
-| 步骤                           | Claude   | 用户 |
+| 步骤                           | 代理     | 用户 |
 | ------------------------------ | -------- | ---- |
 | 写 Issue、复现、调查、列出方案 | 执行     | 阅读 |
 | 选择方案                       | 给出推荐 | 决定 |
@@ -24,7 +24,7 @@
 
 ### 两种会话
 
-一个 Issue 对应一个工作树，也对应一个专属的 Claude 会话（Wakarito #50）。这是默认做法，不强制：在主目录会话里先 `cd` 再改工作树仍然可以，钩子规则没有因此改变。
+一个 Issue 对应一个工作树，也对应一个专属的代理会话（Wakarito #50；Codex 里叫“线程”）。这是默认做法，不强制：在主目录会话里先 `cd` 再改工作树仍然可以，钩子规则没有因此改变。
 
 | 角色                   | 工作目录          | 做什么                                          |
 | ---------------------- | ----------------- | ----------------------------------------------- |
@@ -86,19 +86,24 @@
 - **主目录**（放 `.git` 文件夹的目录）永远停在 `main`：不在里面编辑、提交、切换分支。只用来拉取最新代码、新建和删除工作树、阅读。
 - **每个 Issue 一个工作树（worktree）**：一个 Issue 对应一个分支 `<类型>/<编号>-<简短英文名>`（例如 `fix/12-first-collision-hit`）、一个同级目录 `<主目录>-<编号>`（例如 `F:\KOU\Tidehook-12`）、一个 PR。实现、提交、`npm run verify` 和用户验收都在这个目录里做。
 - **原因**：几个 Claude 会话和用户可能同时在工作，谁也看不见别人。共用一个目录时，一方切换分支会把另一方没提交的修改带走，提交就可能落在 `main` 上（Wakarito 2026-11-13 发生过）。
-- **原型冻结**：`prototype/` 不改，除非 Issue 带 `area:prototype`（ADR 0005 第 7 条）。Claude 钩子在编辑这个目录里的文件前会请用户确认。
+- **原型冻结**：`prototype/` 不改，除非 Issue 带 `area:prototype`（ADR 0005 第 7 条）。编辑这个目录里的文件前，守卫钩子在 Claude Code 里请用户确认；Codex 的钩子不支持“询问”，只给代理一段提醒，修改照常进行（#3 决定 2）。
 
 ### 机器检查（分层）
 
 | 层                                         | 什么时候              | 检查什么                                                                                                                                                                                                                    |
 | ------------------------------------------ | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude 钩子（`.claude/settings.json`）     | 工具调用之前          | 拒绝主目录里的编辑和分支操作、推送到 `main`、强制推送、合并 PR、切换 GitHub 账号；编辑 `prototype/` 前请用户确认；会话开始时写明角色。读的是命令文字，只是尽早提醒                                                          |
+| 守卫钩子（`scripts/agent-guard.mjs`）      | 工具调用之前          | 拒绝主目录里的编辑和分支操作、推送到 `main`、强制推送、合并 PR、切换 GitHub 账号；编辑 `prototype/` 前请用户确认（Codex 只提醒）；会话开始时写明角色。读的是命令文字，只是尽早提醒。见下面的“守卫钩子”                      |
 | Git 钩子（`.githooks/`，由 `npm ci` 启用） | 提交和推送时          | `pre-commit`、`pre-merge-commit`：拒绝在 `main` 上提交；作者和提交者必须是 `koukenhouhome` 的 noreply 地址；暂存的内容里不能有真实邮箱。`pre-push`：拒绝以 `main` 为目标的推送；用 `gh api user` 核对账号是 `koukenhouhome` |
 | CI（`.github/workflows/ci.yml`）           | 创建 PR、推送新提交时 | 见第 3 节“自动检查”                                                                                                                                                                                                         |
 | 规则集 `protect-main`（GitHub 服务器端）   | 推送和合并时          | 禁止直接推送、强制推送和删除 `main`；必须经过 PR，只允许压缩合并；CI 的四个任务必过，分支必须是最新的。见下面的“服务器端保护”                                                                                               |
 | 秘密扫描和推送保护（GitHub 服务器端）      | 推送时                | 推送的提交里有已知格式的密钥（令牌、云服务密钥等）时拒收；仓库里已有的密钥会报警                                                                                                                                            |
 
 - 被 Git 钩子拒绝说明位置或内容错了，不要用 `--no-verify` 绕过。
+- **守卫钩子**（ADR 0003 第 3 条、ADR 0004 第 4 条）：一份脚本 `scripts/agent-guard.mjs`，Claude Code 从 `.claude/settings.json` 调用（`claude pre-tool`、`claude session-start`），Codex 从 `.codex/hooks.json` 调用（`codex …`）。
+  - 适配层 `readToolCall` 把两个代理的工具调用转换成同样的两样东西：要改哪些文件、要运行的命令文字和 shell。Claude 的 `Edit`/`Write` 直接给出路径；Codex 的 `apply_patch` 把路径写在补丁正文里（`*** Add File:`、`*** Update File:`、`*** Delete File:`、`*** Move to:`），脚本从正文里读出来。命令里夹带补丁（`apply_patch <<'EOF' …`）时同样当作编辑检查（#3 决定 4）。
+  - Shell：Claude 的 `Bash` 按 bash、`PowerShell` 按 PowerShell 解析。Windows 上 Codex 的 `Bash` 用哪种 shell 没有文档，同一条命令按两种都解析，任一种判定拒绝就拒绝（#3 决定 1，宁可多拦；实际 shell 在 Codex 实验里确认后再收窄）。
+  - 两个代理的输出格式相同（`permissionDecision: "deny"`），只有原型提醒不同：Claude 用 `ask`，Codex 不支持 `ask`（钩子会被记为失败、工具照常执行），改用 `additionalContext` 提醒（#3 决定 2）。
+  - Codex 的项目钩子要用户在 Codex 里信任项目和钩子后才生效，钩子文件每改一次都要重新信任；钩子命令以线程的工作目录为当前目录，线程要开在主目录或工作树的根目录。Codex 文档自己也说工具钩子只是护栏，不是完整的强制边界。
 - **作者身份**：仓库本地配置（`.git/config`，所有工作树共用）固定 `user.email` 为 `koukenhouhome` 的 noreply 地址，推送凭据只走 `gh auth git-credential`（ADR 0002 第 4 条）。会话里设置了 `GIT_AUTHOR_EMAIL` 这类环境变量时，它们优先于仓库配置；值不是这个地址时 `pre-commit` 会拒绝。
 - **邮箱检查允许的地址**：`*@users.noreply.github.com`、`noreply@github.com`、`noreply@anthropic.com`（提交尾注里的），以及保留给示例的域名 `example.com`、`example.org`、`example.net` 和 `.test`、`.invalid`。只检查新增的行，删掉一行旧地址不会被拒绝。确实需要别的地址时，在 `scripts/git-hooks.mjs` 的允许清单里加上，并在 PR 里说明原因。
 - **推送时核对账号**：`gh` 不可用、未登录或联网失败时也拒绝推送（推送本来就需要网络）。账号的登录和切换由用户本人操作，Claude 不运行 `gh auth login/logout/switch`。
@@ -140,6 +145,25 @@ Claude 用 `/start <编号>` 执行；用户说“开始处理 #编号”时也�
 2. **询问实现层面的决策**：读 Issue 和代码后发现、Issue 里还没定下来的分歧，用选项提问：推荐项排第一，写出业界常规做法和两者的差别。用户回答后按 `/issue` 的“更新”步骤写进“决定”字段（附理由），需要新增的验收标准接着往后编号，另发一条评论记下这次决定。
 3. **没有要决策的事时**，讲解完直接继续，不额外等用户确认。
 
+### 两个代理轮流工作（ADR 0004 第 6 条）
+
+Claude Code 是主力。Codex 应用只在用户亲自打开时工作，可以独立承担整个 Issue，走同一套流程，PR 同样由用户验收后合并。仓库不依赖 Codex：取消订阅后流程不变，只是少了一个入口。
+
+- **一个 Issue 只归一个代理**：同一时间只有一个代理在一个 Issue 上工作；同一个工作树里，不能两个代理都有未提交的改动。两个代理错开使用，不同时工作。
+- **开始**：`start` 技能建好工作树后，交接给这个 Issue 的专属会话或线程。Claude Code 能自己在工作树目录里新开会话；Codex 不能，由用户在 Codex 应用里以工作树目录为工作目录新开线程，并贴入开场说明（`start` 技能第 3 节）。
+- **交出**（用户要求中途换代理时，交出的一方做；这是“推送只在 `pr` 技能里做”的唯一例外，只推送分支，不创建 PR）：
+  1. 提交并推送到 Issue 分支（`node scripts/workspace.mjs check <编号> && git push -u origin <分支名>`），工作树里不留未提交的改动；
+  2. 在 Issue 里发一条交接评论，开头写 `[<机器名>][claude]` 或 `[<机器名>][codex]`（例如 `[kou-01][claude]`），写明：做到哪（最后一个提交号）、还有什么没做、下一步是什么、要注意的坑；
+  3. 停下来，告诉用户可以换另一个代理了。
+- **接手**（接手的一方做）：
+  1. 读 Issue 正文和最新的评论（尤其是交接评论）；
+  2. 运行 `node scripts/workspace.mjs check <编号>`，确认 `git status --short` 没有输出，再 `git pull --ff-only` 拿到对方推送的提交；
+  3. 核对提交号：`git rev-parse HEAD` 和 `git rev-parse origin/<分支名>` 相同，并且等于交接评论里写的最后一个提交号。`git status` 干净只说明没有未提交的改动，本地分支领先远程时 `git pull --ff-only` 也会成功；不一致时停下来问用户，不在没有记录的提交上继续；
+  4. 有疑问先问用户，再接着做。
+- **记录**：提交尾注在 `Machine:` 之后加一行 `Agent: claude` 或 `Agent: codex`；PR 的“代理分工”写明哪些部分由哪个代理完成、交接点在哪个提交。查看：`git log --format='%h %(trailers:key=Agent,valueonly,separator=) %s'`。
+- **Codex 的边界**（ADR 0004 第 7 条）：用默认沙箱（`workspace-write`，断网），不用 `danger-full-access`；提交、推送、`gh` 这类需要联网或写 `.git` 的命令由 Codex 申请、用户逐次批准。
+- **还没验证的**：Codex 能否读到 `AGENTS.md`、技能和钩子，Windows 上的 shell、Node 版本、提交和推送是否顺利（D2 实验）；Claude 做到一半交给 Codex 接着完成（D3 交接演练）。结论写回 ADR 0004。
+
 做不做、选哪个大方案仍然在 `/start` 之前定：带 `status:needs-decision` 的 Issue 不能 `/start`。专属会话只处理实现层面的决策。理由：大方案可能决定不做，那时建好的工作树和依赖安装就白费了；先定方案、细节边做边定也是业界常规做法。
 
 ## 3. PR
@@ -148,8 +172,8 @@ Claude 用 `/start <编号>` 执行；用户说“开始处理 #编号”时也�
 - **类型对应**：【功能】`feat`、【缺陷】`fix`、【文档】`docs`、【重构】`refactor`、【测试】`test`、【维护】`chore` / `build` / `ci`。
 - **正文**：按 `.github/pull_request_template.md` 的六个 `##` 小节写。前四节（关联 Issue、改动说明、代理分工、验证与证据）必填；“用户验收”没有内容时写“无（原因）”。“验证与证据”下有 `### 自动检查`、`### AI 审查`、`### 前后对比`、`### 验收标准对照`，“风险与后续”下有 `### 未验证`、`### 后续`，每个都要有内容或写“无（原因）”。Claude 用 `/pr` 创建。
 - **代理分工**（ADR 0004）：写明谁实现、谁审查，例如“实现：Claude Code；审查：/code-review、/codex:review”。Codex 应用做了一部分时写明交接点。
-- **AI 审查**：`/code-review` 的发现和处理；用户开启了 Codex 跨模型审查时，再加上 `/codex:review` 的每条意见、Claude 核实的结论和处理。没有做跨模型审查时写“无（原因）”，例如“无（Codex 审查已关闭）”。仓库不依赖 Codex：取消订阅后流程不变（ADR 0004）。
-- **提交和推送**：都在 Issue 的工作树里进行，并且在同一条命令里先运行 `node scripts/workspace.mjs check <编号>` 确认位置。推送写明分支名，不写 `HEAD`。提交信息里不写 `Closes #编号`：带关闭关键字的提交一进入默认分支就会关闭 Issue，关闭关键字只写在 PR 正文里。提交信息末尾的尾注区写 `Machine:` 行（放在 `Co-Authored-By:` 之前）。
+- **AI 审查**：`/code-review` 的发现和处理；用户开启了 Codex 跨模型审查时，再加上 `/codex:review` 的每条意见、Claude 核实的结论和处理。没有做跨模型审查时写“无（原因）”，例如“无（Codex 审查已关闭）”。Codex 实现的 PR 写 Codex 自带审查（`/review`）的结果；`/codex:review` 是 Claude Code 的插件命令，不在 Codex 里运行。仓库不依赖 Codex：取消订阅后流程不变（ADR 0004）。
+- **提交和推送**：都在 Issue 的工作树里进行，并且在同一条命令里先运行 `node scripts/workspace.mjs check <编号>` 确认位置。推送写明分支名，不写 `HEAD`。提交信息里不写 `Closes #编号`：带关闭关键字的提交一进入默认分支就会关闭 Issue，关闭关键字只写在 PR 正文里。提交信息末尾的尾注区写 `Machine:` 和 `Agent:` 两行（放在 `Co-Authored-By:` 之前，见 `AGENTS.md`）。
 - **用户验收清单的编号**：编号用来在评论里准确指代某一项（“第 5 项失败”），所以要固定不变。
   - 每个复选框以“N. ”开头，从 1 开始连续编号，准备、启动、清理也编号，例如 `- [ ] 3. 操作：…… → 预期：……（标准 1）`。编号后面写类别（准备、启动、操作、阅读、清理等），不再另写“操作 1”这类第二套编号。
   - 编号写在文字里，不用有序列表 `1. [ ]`：有序列表显示的数字由 GitHub 自动生成，插入一项后后面的编号全部改变；条目下的代码块缩进还要随编号宽度变化。
@@ -166,7 +190,7 @@ Claude 用 `/start <编号>` 执行；用户说“开始处理 #编号”时也�
   - 联机的验收只在可信的家庭网络里监听局域网地址；双人玩法写明需要几个浏览器窗口或几台设备。
 - **自动检查**（Wakarito ADR 0031）：只在创建、重新打开 PR 和推送新提交时运行；编辑 PR 正文（包括勾选验收项）和合并到 `main` 都不触发。一个顺利的 PR 只运行一次，验收中每推送一轮修复再运行一次。`CI`（`.github/workflows/ci.yml`）有四个任务，都是规则集 `protect-main` 的必过检查（按括号里的显示名匹配，见第 2 节“服务器端保护”）：
   - `pr-format`（PR 标题与正文格式）：`node scripts/check-pr.mjs format`，包括用户验收清单是否从 1 开始连续编号、验收代码块有没有读取不在同一块里设置的 `$env:TIDEHOOK_*`。标题和正文在推送之后才改的，下一次推送时才检查，所以先改正文再推送，改标题时先在本地运行 `node scripts/check-pr.mjs format`。
-  - `checks`（`npm run verify`）：Git 钩子是否启用、Prettier、actionlint（CI 的这个任务里没有安装，只给出警告，由 `workflows` 任务检查）、流程脚本的单元测试（`node:test`）、`node prototype/check.cjs`（原型这份标准答案一直能运行，ADR 0005 第 7 条）。TypeScript 的检查（ESLint、`tsc`、Vitest）随第一个规则核心 Issue 加进 `verify`，任务名不变。
+  - `checks`（`npm run verify`）：Git 钩子是否启用、两边技能一致（`.agents/skills/` 和 `.claude/skills/`，#3）、Prettier、actionlint（CI 的这个任务里没有安装，只给出警告，由 `workflows` 任务检查）、流程脚本的单元测试（`node:test`）、`node prototype/check.cjs`（原型这份标准答案一直能运行，ADR 0005 第 7 条）。TypeScript 的检查（ESLint、`tsc`、Vitest）随第一个规则核心 Issue 加进 `verify`，任务名不变。
   - `scripts-windows`（流程脚本测试，Windows）：流程脚本在 Windows 上运行（路径、目录联接、Git Bash），测试在 `windows-latest` 上再跑一份。
   - `workflows`（工作流静态检查）：actionlint 的 Docker 镜像（含 shellcheck），版本和本机的 winget 包一致。
   - 本地的 `npm run verify` 和 `checks` 相同；本机装了 actionlint（`winget install --id rhysd.actionlint --exact`）时也检查工作流。
@@ -222,15 +246,15 @@ Claude 用 `/start <编号>` 执行；用户说“开始处理 #编号”时也�
 | 项目                      | albion-gather-lab                                                                         | 本仓库                                                                                                                                                                                                                | 原因                                                                                     |
 | ------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | 项目语言和 `package.json` | Python（uv workspace）；Node 只运行流程脚本和 pyright                                     | TypeScript 单仓多包，npm workspaces（`packages/*`、`apps/*`），`engines` 为 `>=24 <25`，`.npmrc` 设 `engine-strict=true`                                                                                              | ADR 0005                                                                                 |
-| `npm run verify` 的内容   | 钩子检查、格式、工作流检查、脚本测试、Python 检查（ruff、pyright、import-linter、pytest） | 钩子检查、格式、工作流检查、脚本测试、`node prototype/check.cjs`；以后加 ESLint、`tsc`、Vitest                                                                                                                        | 没有 Python；原型是差分测试的标准答案，要一直能运行（ADR 0005 第 7 条）                  |
+| `npm run verify` 的内容   | 钩子检查、格式、工作流检查、脚本测试、Python 检查（ruff、pyright、import-linter、pytest） | 钩子检查、两边技能一致、格式、工作流检查、脚本测试、`node prototype/check.cjs`；以后加 ESLint、`tsc`、Vitest                                                                                                          | 没有 Python；原型是差分测试的标准答案，要一直能运行（ADR 0005 第 7 条）                  |
 | `/start` 建工作树时装依赖 | `npm ci`，有 `pyproject.toml` 时再 `uv sync`                                              | 只有 `npm ci`                                                                                                                                                                                                         | 没有 Python                                                                              |
 | CI 的任务                 | `pr-format`、`checks`（格式、脚本测试）、`python`（Windows）、`workflows`                 | `pr-format`、`checks`（直接运行 `npm run verify`）、`scripts-windows`（Windows 上的脚本测试）、`workflows`                                                                                                            | `checks` 和本地 `verify` 一致；以后加的 TypeScript 检查进 `verify`，规则集的任务名不用改 |
 | Dependabot                | npm、uv 和 github-actions                                                                 | npm 和 github-actions；`@types/node` 不升大版本                                                                                                                                                                       | 没有 Python；Node 固定在 24（ADR 0005 第 4 条）                                          |
 | Git 钩子                  | 拒绝在 `main` 上提交、拒绝推送到 `main`（纯 sh）                                          | 同上，另加：作者和提交者必须是 `koukenhouhome` 的 noreply 地址、暂存内容里不能有真实邮箱（`pre-commit`）；推送前核对 `gh` 账号（`pre-push`）。新增的检查在 `scripts/git-hooks.mjs` 里用 Node 实现，找不到 Node 时拒绝 | 公开仓库不放真实邮箱，本机的 Git 和 `gh` 同时有另一个账号（ADR 0002、ADR 0003 第 4 条）  |
-| Claude 钩子               | `scripts/claude-hooks.mjs`                                                                | 同一个脚本，另加：编辑 `prototype/` 前请用户确认（`permissionDecision: ask`）。#3 改名为 `agent-guard.mjs` 并加 Codex 的适配层                                                                                        | 原型冻结（ADR 0005 第 7 条）；两个代理共用（ADR 0003 第 3 条）                           |
+| Claude 钩子               | `scripts/claude-hooks.mjs`                                                                | 改名为 `scripts/agent-guard.mjs`，加 Codex 的适配层（#3），Claude Code 和 Codex 共用；另加：编辑 `prototype/` 前请用户确认（Codex 只提醒）                                                                            | 原型冻结（ADR 0005 第 7 条）；两个代理共用（ADR 0003 第 3 条）                           |
 | PR 模板                   | 五个 `##` 小节                                                                            | 加“代理分工”（必填）；“AI 审查”包括 `/codex:review`，可以写“无（原因）”                                                                                                                                               | Claude 和 Codex 可以轮流承担 Issue（ADR 0004）                                           |
 | 标签和里程碑              | `area:contracts/io/agent/workbench/data`；`v0`、`v0.1`、`v0.2`                            | `area:core/client/server/protocol/content/platform/prototype`；`v0.1 规则核心` 到 `v1.0 Web 首测`                                                                                                                     | 模块和阶段不同（ADR 0001）；类型和状态标签不变                                           |
 | 证据和截图                | 用工作台的 `screenshot` 工具截游戏画面；游戏截图可以直接贴                                | 用浏览器面板截图或用户提供的截图；规则和联机的改动以测试和回放为证据；试玩参与者的原始数据不贴                                                                                                                        | 网页游戏，没有工作台；试玩数据只记匿名统计（ADR 0001 第 7 条）                           |
 | 验收环境变量前缀          | `AGL_*`                                                                                   | `TIDEHOOK_*`                                                                                                                                                                                                          | 前缀跟项目走；`check-pr.mjs` 对前缀的检查规则不变                                        |
-| `AGENTS.md` 和技能位置    | 一行的 `AGENTS.md` 指向 `CLAUDE.md`；技能在 `.claude/skills/`                             | 暂时都没有 `AGENTS.md`、`CLAUDE.md`，技能在 `.claude/skills/`；#3 加入 `AGENTS.md`（规则正本），技能的正本移到 `.agents/skills/`                                                                                      | ADR 0004：AGENTS.md 是两个代理共用的规则正本                                             |
+| `AGENTS.md` 和技能位置    | 一行的 `AGENTS.md` 指向 `CLAUDE.md`；技能在 `.claude/skills/`                             | `AGENTS.md` 是规则正本，`CLAUDE.md` 只有 `@AGENTS.md` 和 Claude 专用说明；技能的正本在 `.agents/skills/`，`npm run sync:skills` 复制到 `.claude/skills/`，`verify` 检查两边一致（#3）                                 | ADR 0004：AGENTS.md 是两个代理共用的规则正本                                             |
 | 服务器端保护              | 规则集 `protect-main` 在网页上建，没有文件                                                | 规则集写成 `.github/rulesets/protect-main.json`，用 `scripts/ruleset.mjs` 应用和核对；必过检查名单有离线测试                                                                                                          | ADR 0003 第 4 条：规则集改动走 PR；名单和 CI 任务名不一致会让合并按钮永远不可用（#2）    |

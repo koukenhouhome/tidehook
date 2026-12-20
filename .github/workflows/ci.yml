@@ -47,8 +47,9 @@ jobs:
           cache: npm
       # Also enables the Git hooks through `prepare`, which `verify` checks.
       - run: npm ci
-      # Hook check, Prettier, workflow lint (actionlint is not installed here: the workflows job
-      # runs it), workflow script tests and the prototype's own checks (ADR 0005 rule 7).
+      # Hook check, skills in sync (#3), Prettier, workflow lint (actionlint is not installed here:
+      # the workflows job runs it), workflow script tests and the prototype's own checks (ADR 0005
+      # rule 7).
       - run: npm run verify
 
   scripts-windows:
