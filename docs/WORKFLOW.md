@@ -95,12 +95,32 @@
 | Claude 钩子（`.claude/settings.json`）     | 工具调用之前          | 拒绝主目录里的编辑和分支操作、推送到 `main`、强制推送、合并 PR、切换 GitHub 账号；编辑 `prototype/` 前请用户确认；会话开始时写明角色。读的是命令文字，只是尽早提醒                                                          |
 | Git 钩子（`.githooks/`，由 `npm ci` 启用） | 提交和推送时          | `pre-commit`、`pre-merge-commit`：拒绝在 `main` 上提交；作者和提交者必须是 `koukenhouhome` 的 noreply 地址；暂存的内容里不能有真实邮箱。`pre-push`：拒绝以 `main` 为目标的推送；用 `gh api user` 核对账号是 `koukenhouhome` |
 | CI（`.github/workflows/ci.yml`）           | 创建 PR、推送新提交时 | 见第 3 节“自动检查”                                                                                                                                                                                                         |
-| 规则集 `protect-main`                      | 合并时                | 在 #2 开启：禁止直接推送和强制推送 `main`，必须经过 PR，CI 必过                                                                                                                                                             |
+| 规则集 `protect-main`（GitHub 服务器端）   | 推送和合并时          | 禁止直接推送、强制推送和删除 `main`；必须经过 PR，只允许压缩合并；CI 的四个任务必过，分支必须是最新的。见下面的“服务器端保护”                                                                                               |
+| 秘密扫描和推送保护（GitHub 服务器端）      | 推送时                | 推送的提交里有已知格式的密钥（令牌、云服务密钥等）时拒收；仓库里已有的密钥会报警                                                                                                                                            |
 
 - 被 Git 钩子拒绝说明位置或内容错了，不要用 `--no-verify` 绕过。
 - **作者身份**：仓库本地配置（`.git/config`，所有工作树共用）固定 `user.email` 为 `koukenhouhome` 的 noreply 地址，推送凭据只走 `gh auth git-credential`（ADR 0002 第 4 条）。会话里设置了 `GIT_AUTHOR_EMAIL` 这类环境变量时，它们优先于仓库配置；值不是这个地址时 `pre-commit` 会拒绝。
 - **邮箱检查允许的地址**：`*@users.noreply.github.com`、`noreply@github.com`、`noreply@anthropic.com`（提交尾注里的），以及保留给示例的域名 `example.com`、`example.org`、`example.net` 和 `.test`、`.invalid`。只检查新增的行，删掉一行旧地址不会被拒绝。确实需要别的地址时，在 `scripts/git-hooks.mjs` 的允许清单里加上，并在 PR 里说明原因。
 - **推送时核对账号**：`gh` 不可用、未登录或联网失败时也拒绝推送（推送本来就需要网络）。账号的登录和切换由用户本人操作，Claude 不运行 `gh auth login/logout/switch`。
+
+### 服务器端保护（#2）
+
+两个钩子都在本机运行，`--no-verify`、换一台机器或换一个代理就挡不住；GitHub 上的规则对谁都生效（ADR 0002 第 1 条、ADR 0003 第 4 条）。
+
+- **规则集写成文件**：`.github/rulesets/protect-main.json` 是正本，改动走 PR。不在网页上直接改规则集；网页上改了的，要么改回来，要么同步进文件。
+  - `deletion`、`non_fast_forward`：禁止删除和强制推送 `main`。
+  - `pull_request`：必须经过 PR（直接推送因此被拒，提示 `GH013: Repository rule violations found`）；`allowed_merge_methods` 只有 `squash`；不要求审批人数（一个人开发，验收由用户勾选清单完成）。
+  - `required_status_checks`：CI 的四个任务必过，`strict_required_status_checks_policy: true` 要求分支包含 `main` 的最新提交。
+  - `bypass_actors` 为空：管理员也不能直接推送或跳过检查合并。
+- **必过检查按显示名匹配**：GitHub 用检查运行的名字（`ci.yml` 里每个任务的 `name:`，例如 `检查（npm run verify）`）匹配，不是任务 ID（`checks`）；`integration_id` 15368 是 GitHub Actions，别的应用发出同名检查不算数。名字对不上时，检查一直显示“等待报告”，合并按钮永远不可用。所以：
+  - 改任务的 `name:`、增删任务时，在同一个 PR 里改规则集文件；`scripts/ruleset.test.mjs` 比较两边，不一致时 `npm run verify` 失败。
+  - 这个 PR 的新任务名在线上还没生效，按下面的命令应用后再合并（应用前新名字的检查会一直等待）。
+- **应用和核对**（都需要以 `koukenhouhome` 登录 `gh`，因为只有管理员能读到 `bypass_actors` 和安全设置）：
+  - `npm run ruleset -- check`：比较线上规则集和文件（忽略 `id`、时间戳和数组顺序），并核对秘密扫描和推送保护已开启。一致时输出 `in sync`，退出码 0；不一致时逐项列出“文件 / 线上”。
+  - `npm run ruleset -- apply`：先核对 `gh` 账号，再按名字创建或更新规则集，安全设置没开的打开，最后运行 `check`。改规则集文件的 PR 在用户同意后应用，结果写进 PR 的证据。
+  - 不放进 `npm run verify` 和 CI（#2 决定 2）：`verify` 要能离线运行；CI 的令牌不是管理员，读不到 `bypass_actors` 和安全设置；改规则集的 PR 在应用之前，这项检查必然失败。
+- **秘密扫描和推送保护**：公开仓库免费，GitHub 默认开启（2026-12-20 核实已开启）。在仓库的 Settings → Advanced Security 里能看到。推送被拒时，从提交里去掉密钥并作废这个密钥，不要在网页上点“允许推送”（ADR 0002 第 3 条）。
+- **救急**（例如 CI 本身坏了，任何 PR 都合并不了）：优先开一个修 CI 的 PR。确实需要暂停规则时，由用户决定，把文件里的 `enforcement` 改成 `disabled` 再 `apply`（或在网页上临时停用），处理完改回 `active` 并 `apply`，最后 `check` 确认一致。规则集每次改动在网页的规则集历史里都有记录。
 
 ### 步骤
 
@@ -144,7 +164,7 @@ Claude 用 `/start <编号>` 执行；用户说“开始处理 #编号”时也�
   - **机器检查**：`check-pr.mjs format` 拒绝读取 `$env:TIDEHOOK_*`、却没有在同一块里赋值的验收代码块。漏写 `Set-Location`、启动块少设一个变量这类问题查不出来，靠规则和试跑。
   - 不改成一个自动脚本：验收要让用户亲眼看到每一步的结果，脚本会把中间状态藏起来。命令和示例见 `/pr` 技能第 4、5 节。
   - 联机的验收只在可信的家庭网络里监听局域网地址；双人玩法写明需要几个浏览器窗口或几台设备。
-- **自动检查**（Wakarito ADR 0031）：只在创建、重新打开 PR 和推送新提交时运行；编辑 PR 正文（包括勾选验收项）和合并到 `main` 都不触发。一个顺利的 PR 只运行一次，验收中每推送一轮修复再运行一次。`CI`（`.github/workflows/ci.yml`）有四个任务，任务名在 #2 里作为规则集的必过检查：
+- **自动检查**（Wakarito ADR 0031）：只在创建、重新打开 PR 和推送新提交时运行；编辑 PR 正文（包括勾选验收项）和合并到 `main` 都不触发。一个顺利的 PR 只运行一次，验收中每推送一轮修复再运行一次。`CI`（`.github/workflows/ci.yml`）有四个任务，都是规则集 `protect-main` 的必过检查（按括号里的显示名匹配，见第 2 节“服务器端保护”）：
   - `pr-format`（PR 标题与正文格式）：`node scripts/check-pr.mjs format`，包括用户验收清单是否从 1 开始连续编号、验收代码块有没有读取不在同一块里设置的 `$env:TIDEHOOK_*`。标题和正文在推送之后才改的，下一次推送时才检查，所以先改正文再推送，改标题时先在本地运行 `node scripts/check-pr.mjs format`。
   - `checks`（`npm run verify`）：Git 钩子是否启用、Prettier、actionlint（CI 的这个任务里没有安装，只给出警告，由 `workflows` 任务检查）、流程脚本的单元测试（`node:test`）、`node prototype/check.cjs`（原型这份标准答案一直能运行，ADR 0005 第 7 条）。TypeScript 的检查（ESLint、`tsc`、Vitest）随第一个规则核心 Issue 加进 `verify`，任务名不变。
   - `scripts-windows`（流程脚本测试，Windows）：流程脚本在 Windows 上运行（路径、目录联接、Git Bash），测试在 `windows-latest` 上再跑一份。
@@ -176,10 +196,10 @@ Claude 用 `/start <编号>` 执行；用户说“开始处理 #编号”时也�
 
 ## 4. 用户验收与合并
 
-1. **合并前同步**：并行的工作树很多，`main` 可能在 PR 创建后前进。PR 页面显示分支落后于 `main`（出现“Update branch”按钮）时，先点“Update branch”，等 CI 通过后再验收，并在工作树里运行 `git pull --ff-only`（输出里有 `package-lock.json` 时再运行 `npm ci`）。这样验收的就是合并后 `main` 上的代码组合；合并本身不再触发 CI（Wakarito ADR 0031）。这一步写在验收清单的“准备”一项里。规则集 `protect-main` 开启后（#2）要求分支是最新的，不做这一步就合并不了。
+1. **合并前同步**：并行的工作树很多，`main` 可能在 PR 创建后前进。PR 页面显示分支落后于 `main`（出现“Update branch”按钮）时，先点“Update branch”，等 CI 通过后再验收，并在工作树里运行 `git pull --ff-only`（输出里有 `package-lock.json` 时再运行 `npm ci`）。这样验收的就是合并后 `main` 上的代码组合；合并本身不再触发 CI（Wakarito ADR 0031）。这一步写在验收清单的“准备”一项里。规则集 `protect-main` 要求分支是最新的，不做这一步就合并不了。
 2. 在 Issue 的工作树里，按 PR 里“用户验收”的命令和步骤逐项操作，每完成一项就勾选。验收期间 Claude 不改动这个工作树。
 3. **修复成批推送**：某一项和预期不符时不勾选，继续做完整张清单，再把所有失败项写进 PR 评论（“第 N 项失败：现象……”）交给 Claude；只有某一项挡住了后面所有步骤时才提前交。Claude 一次修好全部失败项，先在清单末尾追加复验条目（接着往后编号），再一次推送。每推送一次 CI 就完整运行一次，一项一推会成倍消耗 GitHub Actions 的分钟数。
-4. 全部勾选、CI 全部通过后合并。#2 开启规则集之前，服务器端还没有强制：不要直接推送 `main`，合并前自己确认 CI 全绿。规则集不检查验收是否完成，验收靠自觉。
+4. 全部勾选、CI 全部通过后合并。CI 没有全部通过或分支落后时，规则集让合并按钮不可用；但规则集不检查验收清单是否勾完，验收靠自觉。
    - 两个 PR 先后合并时，先合并的那个让 `main` 前进，后一个就落后了：先点“Update branch”，等 CI 重新跑完、全部通过，再按第 1 步在工作树里同步，然后才合并。
 5. 用 **Squash and merge** 合并。Issue 会自动关闭，远程分支会自动删除。
 6. 收尾：用户在主目录会话里调用 `/done <编号>`（在 Issue 专属会话里调用时，Claude 会停下来请用户换到主目录会话）。Claude 完成 PR“风险与后续”下 `### 后续` 里写的合并后检查，归档这个 Issue 的专属会话，再运行 `node scripts/workspace.mjs done <编号>`：确认 PR 已合并、工作树里没有未提交的改动、本地分支的提交都在 PR 里之后，删除工作树和本地分支，并把主目录快进到最新的 `main`。
@@ -192,7 +212,9 @@ Claude 用 `/start <编号>` 执行；用户说“开始处理 #编号”时也�
 
 ## 例外
 
-- Dependabot 的依赖更新 PR 没有对应的 Issue，`ci.yml` 用 `if` 跳过 `pr-format`，其余三个任务通过、分支是最新的，才能合并。
+- **Dependabot 的依赖更新 PR** 没有对应的 Issue，`ci.yml` 用 `if` 跳过 `pr-format`。因条件被跳过的任务报告为 Success，满足必过检查（GitHub Actions 文档“Using conditions to control job execution”）；其余三个任务通过、分支是最新的，才能合并。
+  - 分支落后于 `main` 时，在 PR 里评论 `@dependabot rebase`（写在代码格式里，不是提到某人），让 Dependabot 自己变基，不点“Update branch”：别人往 Dependabot 的 PR 推了提交之后，Dependabot 默认不再变基、更新这个 PR（Dependabot 文档“Managing pull requests for dependency updates”）。
+  - 变基后 CI 重新运行，全部通过后用压缩合并。Dependabot 的 PR 没有用户验收清单，合并前看一眼更新说明和 CI 结果。
 - 仓库初始化提交（bootstrap）直接提交到 `main`，这是唯一一次例外（ADR 0003 第 1 条）。
 
 ## 与 albion-gather-lab 的差异
@@ -211,4 +233,4 @@ Claude 用 `/start <编号>` 执行；用户说“开始处理 #编号”时也�
 | 证据和截图                | 用工作台的 `screenshot` 工具截游戏画面；游戏截图可以直接贴                                | 用浏览器面板截图或用户提供的截图；规则和联机的改动以测试和回放为证据；试玩参与者的原始数据不贴                                                                                                                        | 网页游戏，没有工作台；试玩数据只记匿名统计（ADR 0001 第 7 条）                           |
 | 验收环境变量前缀          | `AGL_*`                                                                                   | `TIDEHOOK_*`                                                                                                                                                                                                          | 前缀跟项目走；`check-pr.mjs` 对前缀的检查规则不变                                        |
 | `AGENTS.md` 和技能位置    | 一行的 `AGENTS.md` 指向 `CLAUDE.md`；技能在 `.claude/skills/`                             | 暂时都没有 `AGENTS.md`、`CLAUDE.md`，技能在 `.claude/skills/`；#3 加入 `AGENTS.md`（规则正本），技能的正本移到 `.agents/skills/`                                                                                      | ADR 0004：AGENTS.md 是两个代理共用的规则正本                                             |
-| 服务器端保护              | 规则集 `protect-main` 已开启                                                              | #2 开启，在那之前只有 Git 钩子和 Claude 钩子                                                                                                                                                                          | 按 Issue 顺序：先移植流程工具（#1），再加服务器端保护（#2）                              |
+| 服务器端保护              | 规则集 `protect-main` 在网页上建，没有文件                                                | 规则集写成 `.github/rulesets/protect-main.json`，用 `scripts/ruleset.mjs` 应用和核对；必过检查名单有离线测试                                                                                                          | ADR 0003 第 4 条：规则集改动走 PR；名单和 CI 任务名不一致会让合并按钮永远不可用（#2）    |

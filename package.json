@@ -22,6 +22,7 @@
     "check:hooks": "node scripts/git-hooks.mjs check",
     "check:prototype": "node prototype/check.cjs",
     "workspace": "node scripts/workspace.mjs",
+    "ruleset": "node scripts/ruleset.mjs",
     "verify": "npm run check:hooks && npm run format:check && npm run lint:workflows && npm test && npm run check:prototype"
   },
   "devDependencies": {
