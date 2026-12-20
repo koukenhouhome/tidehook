@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import {
   CI_FILE,
+  REPO,
   apply,
   check,
   compareRuleset,
@@ -67,14 +68,17 @@ function fakeGh({ rulesets = [LIVE], security = ENABLED, created = { id: 9 } } =
   const calls = [];
   const gh = (args, input) => {
     calls.push({ args, input });
-    const [, ...rest] = args;
+    const rest = args.slice(1).filter((a) => a !== '--paginate' && a !== '--slurp');
     const method = rest[0] === '--method' ? rest[1] : 'GET';
     const path = rest[0] === '--method' ? rest[2] : rest[0];
-    if (method === 'GET' && path === 'repos/{owner}/{repo}/rulesets')
-      return JSON.stringify(rulesets.map(({ id, name }) => ({ id, name })));
-    if (method === 'GET' && path.startsWith('repos/{owner}/{repo}/rulesets/'))
+    if (method === 'GET' && path === `${REPO}/rulesets`) {
+      // The list must be read with --paginate --slurp; answer one ruleset per page.
+      assert.ok(args.includes('--paginate') && args.includes('--slurp'), 'list not paginated');
+      return JSON.stringify(rulesets.map(({ id, name }) => [{ id, name }]));
+    }
+    if (method === 'GET' && path.startsWith(`${REPO}/rulesets/`))
       return JSON.stringify(rulesets.find((r) => `${r.id}` === path.split('/').pop()));
-    if (method === 'GET' && path === 'repos/{owner}/{repo}')
+    if (method === 'GET' && path === REPO)
       return JSON.stringify({ security_and_analysis: security });
     if (method === 'POST') return JSON.stringify(created);
     return '{}';
@@ -139,6 +143,17 @@ describe('disabledSecurity', () => {
 });
 
 describe('workflowJobNames', () => {
+  it('uses the job id when a job has no name, as GitHub does', () => {
+    const yaml = ['jobs:', '  named:', '    name: Named', '  bare:', '    runs-on: x'].join('\n');
+    assert.deepEqual(
+      [...workflowJobNames(yaml)],
+      [
+        ['named', 'Named'],
+        ['bare', 'bare'],
+      ],
+    );
+  });
+
   it('reads the name of each job and ignores step names', () => {
     const yaml = [
       'name: CI',
@@ -211,6 +226,23 @@ describe('check', () => {
     assert.match(result.lines.join('\n'), /strict_required_status_checks_policy/);
   });
 
+  it('finds the ruleset on a later page of the list', () => {
+    const { gh } = fakeGh({ rulesets: [{ ...LIVE, id: 1, name: 'other' }, LIVE] });
+    assert.equal(check({ gh, file: FILE }).ok, true);
+  });
+
+  it('only ever addresses the pinned repository', () => {
+    const { gh, calls } = fakeGh();
+    check({ gh, file: FILE });
+    apply({ gh, file: FILE });
+    for (const c of calls)
+      assert.ok(
+        c.args.some((a) => a.startsWith(REPO)),
+        c.args.join(' '),
+      );
+    assert.ok(!calls.some((c) => c.args.some((a) => a.includes('{owner}'))));
+  });
+
   it('fails when there is no live ruleset', () => {
     const { gh } = fakeGh({ rulesets: [] });
     assert.equal(check({ gh, file: FILE }).ok, false);
@@ -231,14 +263,7 @@ describe('apply', () => {
     const { gh, calls } = fakeGh({ rulesets: [] });
     apply({ gh, file: FILE });
     const post = calls.find((c) => c.args.includes('POST'));
-    assert.deepEqual(post.args, [
-      'api',
-      '--method',
-      'POST',
-      'repos/{owner}/{repo}/rulesets',
-      '--input',
-      '-',
-    ]);
+    assert.deepEqual(post.args, ['api', '--method', 'POST', `${REPO}/rulesets`, '--input', '-']);
     assert.deepEqual(JSON.parse(post.input), FILE);
     assert.ok(!calls.some((c) => c.args.includes('PUT')));
   });
@@ -246,11 +271,7 @@ describe('apply', () => {
   it('updates the ruleset with the same name instead of creating a second one', () => {
     const { gh, calls } = fakeGh();
     const result = apply({ gh, file: FILE });
-    assert.ok(
-      calls.some(
-        (c) => c.args.includes('repos/{owner}/{repo}/rulesets/7') && c.args.includes('PUT'),
-      ),
-    );
+    assert.ok(calls.some((c) => c.args.includes(`${REPO}/rulesets/7`) && c.args.includes('PUT')));
     assert.ok(!calls.some((c) => c.args.includes('POST')));
     assert.equal(result.ok, true);
   });

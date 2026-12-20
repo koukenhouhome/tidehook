@@ -101,8 +101,9 @@ export function disabledSecurity(securityAndAnalysis) {
 }
 
 /**
- * The `name:` of each job in a workflow file, by job id. A small reader for the shape ci.yml uses
- * (two-space job ids under `jobs:`, four-space keys), not a YAML parser.
+ * The check run name of each job in a workflow file, by job id: its `name:`, or the id when the
+ * job has none (that is what GitHub shows then). A small reader for the shape ci.yml uses (two-space
+ * job ids under `jobs:`, four-space keys), not a YAML parser.
  * @param {string} yaml
  * @returns {Map<string, string>}
  */
@@ -121,6 +122,7 @@ export function workflowJobNames(yaml) {
     const jobId = /^ {2}([\w-]+):\s*$/.exec(line);
     if (jobId) {
       job = jobId[1];
+      names.set(job, job);
       continue;
     }
     const name = /^ {4}name:\s*(.+?)\s*$/.exec(line);
@@ -160,7 +162,21 @@ function runGh(args, input) {
   return result.stdout;
 }
 
-const REPO = 'repos/{owner}/{repo}';
+/**
+ * Pinned rather than gh's {owner}/{repo} placeholders, which follow GH_REPO or whatever remote the
+ * current directory has: `apply` must never write another repository's protection rules.
+ */
+export const REPOSITORY = 'koukenhouhome/tidehook';
+export const REPO = `repos/${REPOSITORY}`;
+
+/**
+ * All rulesets of the repository, every page.
+ * @param {Gh} gh
+ * @returns {{ id: number, name: string }[]}
+ */
+function listRulesets(gh) {
+  return JSON.parse(gh(['api', '--paginate', '--slurp', `${REPO}/rulesets`])).flat();
+}
 
 /**
  * Fetches the live ruleset with the given name, or undefined.
@@ -168,9 +184,7 @@ const REPO = 'repos/{owner}/{repo}';
  * @param {string} name
  */
 export function fetchRuleset(gh, name) {
-  /** @type {{ id: number, name: string }[]} */
-  const list = JSON.parse(gh(['api', `${REPO}/rulesets`]));
-  const found = list.find((r) => r.name === name);
+  const found = listRulesets(gh).find((r) => r.name === name);
   return found ? JSON.parse(gh(['api', `${REPO}/rulesets/${found.id}`])) : undefined;
 }
 
@@ -206,9 +220,7 @@ export function check({ gh = runGh, file = readRuleset() } = {}) {
  */
 export function apply({ gh = runGh, file = readRuleset() } = {}) {
   const lines = [];
-  /** @type {{ id: number, name: string }[]} */
-  const list = JSON.parse(gh(['api', `${REPO}/rulesets`]));
-  const found = list.find((r) => r.name === file.name);
+  const found = listRulesets(gh).find((r) => r.name === file.name);
   const payload = JSON.stringify(file);
   if (found) {
     gh(['api', '--method', 'PUT', `${REPO}/rulesets/${found.id}`, '--input', '-'], payload);
@@ -248,8 +260,10 @@ function main() {
     return 2;
   }
   if (command === 'apply') {
-    // A write to GitHub: confirm the account first (global rule, same check as pre-push).
-    const account = checkAccount();
+    // A write to GitHub: confirm the account first (global rule, same check as pre-push). Without
+    // TIDEHOOK_GH, so that the account is checked with the same real gh that then does the writes.
+    const { TIDEHOOK_GH: _ignored, ...env } = process.env;
+    const account = checkAccount({ env });
     if (!account.ok) {
       console.error(account.message);
       return 1;
