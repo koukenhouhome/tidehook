@@ -44,7 +44,7 @@
    - 实际行为在第 8 条的实验里确认。
 8. **验证**
 
-   **D2 尚未通过**（[#7（Codex 共用开发流程实测）](https://github.com/koukenhouhome/tidehook/issues/7)，2026-12-20 至 21，基准 `e280498`）。规则和技能可见，未观察到应用自动注入工作区状态或拦截工具调用。手动运行守卫只能验证脚本在给定输入和目录下的判断。
+   **D2 尚未通过**。[#7（Codex 共用开发流程实测）](https://github.com/koukenhouhome/tidehook/issues/7) 于 2026-12-20 至 21 在 `e280498` 上进行。规则和技能可见，未观察到应用自动注入工作区状态或拦截工具调用。手动运行守卫只能验证脚本在给定输入和目录下的判断。
 
    [主目录线程记录](https://github.com/koukenhouhome/tidehook/issues/7#issuecomment-7888099444)来自钩子配置创建前启动的线程。复测线程启动于 Codex 另建的游离工作树。命令指定 `F:\KOU\Tidehook-7` 后，位置检查确认分支为 `chore/7-codex-harness-trial`，但线程启动目录没有改变。未确认项目钩子已受信，仍需分别从已信任的主目录和 Issue 工作树根目录新开线程复测。
 
@@ -53,9 +53,9 @@
    3. **技能（部分验证）**。预期四个入口均可见、可调用。技能列表包含全部四项。`$start 7` 已建工作树并安装依赖，本次按 `$issue` 创建了后续任务。`$pr` 的说明已加载，推送和建 PR 待用户调用，`$done` 待合并后在主目录验证。
    4. **PreToolUse（本次未通过）**。预期拒绝主目录编辑、主目录建分支和向 main 推送，并提醒原型冻结。
       - **实际工具调用**。主目录和原型目录中，更新不存在的文件都由补丁工具报错。主目录的 `git switch -c` 和以 main 为目标的推送探测均带无效选项，后者另加 `--dry-run`，均由 Git 报未知选项。未见守卫拒绝或提醒，未创建分支、推送或改动原型。见 [#9（工具调用前未见自动拒绝和提醒）](https://github.com/koukenhouhome/tidehook/issues/9)。
-      - **手动对照**。在 Issue 工作树向 `codex pre-tool` 输入模拟事件，前三项均返回 `deny`，原型补丁返回 `additionalContext`。从游离工作树检查同一绝对路径时输出为空，检查本树原型则有提醒。见 [#10（跨工作树遗漏原型提醒）](https://github.com/koukenhouhome/tidehook/issues/10)。
+      - **手动对照**。在 Issue 工作树向 `node scripts/agent-guard.mjs codex pre-tool` 输入模拟事件，前三项均返回 `deny`，原型补丁返回 `additionalContext`。从游离工作树检查同一绝对路径时输出为空，检查本树原型则有提醒。见 [#10（跨工作树遗漏原型提醒）](https://github.com/koukenhouhome/tidehook/issues/10)。
    5. **Windows 环境（记录通过）**。预期查明执行环境和 Git 所有权限制。命令实际运行于 PowerShell 7.6.9、Node v24.22.2，未捕获钩子事件中的工具名。主目录与 Issue 工作树各自运行 `git status` 正常，双向跨目录 `git -C` 均报 `dubious ownership`。沙箱内 `npm test` 通过 394/395，读取主目录的守卫测试以仓库所有者身份单独复跑通过。见 [#11（沙箱内守卫测试失败）](https://github.com/koukenhouhome/tidehook/issues/11)。
-   6. **提交和推送身份（部分验证）**。预期提交作者使用 `koukenhouhome` 的 noreply 地址，含 `Agent: codex`，推送前自动核对账号。本地作者配置符合要求，待核实实际提交。手动运行 `git hook run pre-push` 联网确认账号正确，真实推送时的自动核对待 `$pr` 验证。
+   6. **提交和推送身份（部分验证）**。预期提交作者使用 `koukenhouhome` 的 noreply 地址，含 `Agent: codex`，推送前自动核对账号。用 `git log` 核对提交 `0b1784a`，作者和提交者均使用该 noreply 地址，三行尾注顺序正确，第二行为 `Agent: codex`。手动运行 `git hook run pre-push` 联网确认账号正确，真实推送时的自动核对待 `$pr` 验证。
    7. **记录与跟踪（通过）**。预期逐项记录结果、分别跟踪问题。本条列出七项实测进度，四个已发现的问题均已单独建 Issue。尚未执行的流程步骤保留为待验证。
 
    **D3 待 D2 通过后另做**。由 Claude 开始处理一个 Issue，中途交给 Codex 接着完成。
