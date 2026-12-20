@@ -205,6 +205,14 @@ describe('checkFormat', () => {
     assert.deepStrictEqual(problems, ['必填小节“代理分工”不能为空或写“无”']);
   });
 
+  it('rejects a body without the 代理分工 section (ADR 0004)', () => {
+    const problems = checkFormat({
+      title: TITLE,
+      body: body().replace('## 代理分工\n实现：Claude Code；审查：Codex（/codex:review）。\n', ''),
+    });
+    assert.ok(problems.includes('缺少小节“## 代理分工”'), problems.join('\n'));
+  });
+
   it('requires a closing keyword', () => {
     const problems = checkFormat({ title: TITLE, body: body().replace('Closes #12', '#12') });
     assert.deepStrictEqual(problems, ['“关联 Issue”需要写成 Closes #编号']);
@@ -349,7 +357,7 @@ describe('acceptance code blocks read only variables they set (Wakarito #126)', 
   });
 
   it('holds for the acceptance example in the /pr skill', () => {
-    const skill = readFileSync(new URL('../.claude/skills/pr/SKILL.md', import.meta.url), 'utf8');
+    const skill = readFileSync(new URL('../.agents/skills/pr/SKILL.md', import.meta.url), 'utf8');
     const example = /````markdown\r?\n([\s\S]*?)\r?\n\s*````/.exec(skill)?.[1];
     assert.ok(example.includes('（终端 B）'));
     const acceptance = (example ?? '').replace(/^ {3}/gm, '');

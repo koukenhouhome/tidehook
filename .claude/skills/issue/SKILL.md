@@ -6,6 +6,8 @@ argument-hint: <问题或需求 | Issue 编号>
 
 要记录或更新的内容：$ARGUMENTS
 
+两个代理共用这份技能（正本在 `.agents/skills/`，`.claude/skills/` 是 `npm run sync:skills` 生成的副本，只改正本；ADR 0004 第 3 条）。Claude Code 里用 `/issue` 调用，上一行的占位符会换成调用时写的参数；Codex 里用 `$issue` 调用，参数就是用户写在技能名后面的内容。文中的 `/issue`、`/start`、`/pr`、`/done` 在 Codex 里是 `$issue`、`$start`、`$pr`、`$done`；“会话”在 Codex 里是“线程”。只有一个代理能做的步骤单列小节。
+
 流程和约定以 `docs/WORKFLOW.md` 为准，本技能只说明操作步骤。
 
 ## 创建

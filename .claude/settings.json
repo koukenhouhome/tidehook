@@ -14,23 +14,12 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell",
+        "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
           {
             "type": "command",
             "shell": "bash",
-            "command": "node \"${CLAUDE_PROJECT_DIR}/scripts/claude-hooks.mjs\" pre-command || true",
-            "timeout": 15
-          }
-        ]
-      },
-      {
-        "matcher": "Edit|Write|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "shell": "bash",
-            "command": "node \"${CLAUDE_PROJECT_DIR}/scripts/claude-hooks.mjs\" pre-edit || true",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/scripts/agent-guard.mjs\" claude pre-tool || true",
             "timeout": 15
           }
         ]
@@ -42,7 +31,7 @@
           {
             "type": "command",
             "shell": "bash",
-            "command": "node \"${CLAUDE_PROJECT_DIR}/scripts/claude-hooks.mjs\" session-start || true",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/scripts/agent-guard.mjs\" claude session-start || true",
             "timeout": 15
           }
         ]

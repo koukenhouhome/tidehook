@@ -1,0 +1,30 @@
+{
+  "description": "Tidehook agent guard (scripts/agent-guard.mjs, ADR 0004 rule 4). Commands run in the session cwd: open Codex at the repository or worktree root.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^(Bash|apply_patch)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/agent-guard.mjs codex pre-tool",
+            "timeout": 15,
+            "statusMessage": "agent-guard: checking the workflow rules"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node scripts/agent-guard.mjs codex session-start",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

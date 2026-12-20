@@ -7,6 +7,8 @@ disable-model-invocation: true
 
 要收尾的 Issue：$ARGUMENTS
 
+两个代理共用这份技能（正本在 `.agents/skills/`，`.claude/skills/` 是 `npm run sync:skills` 生成的副本，只改正本；ADR 0004 第 3 条）。Claude Code 里用 `/done` 调用，上一行的占位符会换成调用时写的参数；Codex 里用 `$done` 调用，参数就是用户写在技能名后面的内容。文中的 `/issue`、`/start`、`/pr`、`/done` 在 Codex 里是 `$issue`、`$start`、`$pr`、`$done`；“会话”在 Codex 里是“线程”。只有一个代理能做的步骤单列小节。
+
 流程和约定以 `docs/WORKFLOW.md` 为准，本技能只说明操作步骤。合并由用户执行；PR 还没合并时不要合并，停下来告诉用户。
 
 ## 0. 确认是在主目录会话里
@@ -36,9 +38,16 @@ gh pr list --head <分支名> --state all --json number,title,state,mergedAt
 **默认执行**（`docs/WORKFLOW.md` 第 4 节第 6 条）：用户调用 `/done` 就是同意归档空闲的会话、删除工作树和分支、快进主目录，下面这些步骤不再逐项询问。遇到写着“停下来”的情况才停。
 
 1. 归档之前先确认脚本不会拒绝：工作树里没有未提交的改动（`git -C <工作树目录> status --short` 没有输出），本地分支没有 PR 里没有的提交（本地最新提交就是 PR 合并时的最新提交，或者是它的祖先：点过 Update branch 后工作树没同步时就是这样，脚本会照常删除并提示落后了几个提交）。提交号不相等时，在主目录运行 `git fetch origin pull/<PR 编号>/head`，再运行 `git merge-base --is-ancestor <本地最新提交> <PR 合并时的最新提交>`，退出码为 0 才算通过。有问题就**停下来**告诉用户，不要归档。
-2. 用 `mcp__ccd_session_mgmt__list_sessions`（`linked: true`，必要时不加）找出工作目录是该工作树的、还没归档的会话（专属会话，以及其他以该目录为工作目录的会话）。
-3. 其中有会话正在运行（不是空闲）时，**停下来**告诉用户：归档会打断它，由用户决定等它结束还是直接归档。都空闲时直接用 `mcp__ccd_session_mgmt__archive_session` 归档，记下归档了哪些，汇报时列出。
-4. Claude 归档不了的会话（命令行里开的）和用户自己在这个目录里开的终端、正在运行的程序（例如原型的局域网服务器 `node prototype/server.cjs`、开发服务器），**停下来**请用户关闭；等用户确认后再继续。
+2. 找出并归档以该工作树为工作目录的会话，按代理分开做（见下面两个小节）。
+3. 代理归档不了的会话或线程（命令行里开的、另一个代理的）和用户自己在这个目录里开的终端、正在运行的程序（例如原型的局域网服务器 `node prototype/server.cjs`、开发服务器），**停下来**请用户关闭；等用户确认后再继续。
+
+### Claude Code：归档会话
+
+用 `mcp__ccd_session_mgmt__list_sessions`（`linked: true`，必要时不加）找出工作目录是该工作树的、还没归档的会话（专属会话，以及其他以该目录为工作目录的会话）。其中有会话正在运行（不是空闲）时，**停下来**告诉用户：归档会打断它，由用户决定等它结束还是直接归档。都空闲时直接用 `mcp__ccd_session_mgmt__archive_session` 归档，记下归档了哪些，汇报时列出。
+
+### Codex：请用户关闭线程
+
+Codex 不能归档别的线程。列出工作目录可能是该工作树的线程（这个 Issue 的专属线程），请用户在 Codex 应用里归档或关闭；Codex 的线程占用目录时也会挡住删除。Claude Code 的会话同样由用户在 Claude 桌面应用里归档。等用户确认后再继续。
 
 然后在主目录运行：
 
@@ -73,4 +82,4 @@ Windows 上 `git worktree remove` 不删目录联接（npm 在 `node_modules` �
 - 删除了哪个工作树和分支，主目录是否已同步；脚本提示本地分支落后于 PR 的最新提交时，转告用户：验收时工作树可能没有按 `docs/WORKFLOW.md` 第 4 节第 1 步同步；
 - `git worktree list` 的现状；
 - PR“风险与后续”里还没处理的后续事项（要另开 Issue 的先问用户）；
-- 归档了哪些会话（名字和标题，第 3 节默认执行）；还有哪些要由用户自己关闭。
+- 归档了哪些会话（名字和标题，第 3 节默认执行）；还有哪些会话、线程要由用户自己关闭。
