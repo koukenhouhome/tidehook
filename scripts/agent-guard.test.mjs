@@ -793,6 +793,38 @@ describe('the adapter: Claude and Codex tool calls get the same decision', () =>
     );
   });
 
+  it('judges a Codex command in its workdir, not in the session cwd', () => {
+    const call = readToolCall('codex', 'Bash', { command: 'git commit -am x', workdir: PRIMARY });
+    assert.strictEqual(call.workdir, PRIMARY);
+    assert.strictEqual(decideToolCall('codex', call, WORKTREE, deps)?.decision, 'deny');
+    const relative = readToolCall('codex', 'Bash', {
+      command: 'git commit -am x',
+      workdir: '../repo',
+    });
+    assert.strictEqual(decideToolCall('codex', relative, WORKTREE, deps)?.decision, 'deny');
+    const here = readToolCall('codex', 'Bash', { command: 'git commit -am x', workdir: WORKTREE });
+    assert.strictEqual(decideToolCall('codex', here, PRIMARY, deps), undefined);
+  });
+
+  each([
+    [['bash', '-lc', 'git push origin main'], ['bash']],
+    [['pwsh', '-NoProfile', '-Command', 'git push origin main'], ['powershell']],
+    [['C:/Program Files/PowerShell/7/pwsh.exe', '-Command', 'gh auth switch'], ['powershell']],
+  ])('reads the script inside an argument list %j', (argv, shells) => {
+    const call = readToolCall('codex', 'Bash', { command: argv });
+    assert.deepStrictEqual(
+      call.commands.map(({ shell }) => shell),
+      shells,
+    );
+    assert.strictEqual(decideToolCall('codex', call, WORKTREE, deps)?.decision, 'deny');
+  });
+
+  it('reads any other argument list as its words', () => {
+    const call = readToolCall('codex', 'Bash', { command: ['git', 'push', 'origin', 'main'] });
+    assert.strictEqual(call.commands[0]?.text, 'git push origin main');
+    assert.strictEqual(decideToolCall('codex', call, WORKTREE, deps)?.decision, 'deny');
+  });
+
   it('reads a Claude command only in the shell of its tool', () => {
     assert.deepStrictEqual(
       readToolCall('claude', 'Bash', { command: 'x' }).commands.map(({ shell }) => shell),

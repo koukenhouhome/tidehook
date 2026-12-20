@@ -610,7 +610,36 @@ export function patchPaths(text) {
  * @property {string[]} files the files it would change, as written (absolute or relative to cwd)
  * @property {{ text: string, shell: 'bash' | 'powershell' }[]} commands the command text, once per
  *   shell it may run in
+ * @property {string} [workdir] where the command runs, when the tool says so (Codex's shell tool
+ *   takes a `workdir`); absolute, or relative to the session's cwd
  */
+
+/** Shells whose `-c` (or `-Command`) argument is the script that really runs. */
+const SHELL_WRAPPERS = new Map([
+  ['bash', 'bash'],
+  ['sh', 'bash'],
+  ['zsh', 'bash'],
+  ['pwsh', 'powershell'],
+  ['powershell', 'powershell'],
+]);
+
+/**
+ * Reads a command given as an argument list, as in `["bash", "-lc", "git push origin main"]`: the
+ * script after a shell's `-c`/`-lc`/`-Command` is what runs, in that shell. Any other list is
+ * read as its words joined by spaces.
+ * @param {unknown[]} argv
+ * @returns {{ text: string, shell?: 'bash' | 'powershell' } | undefined}
+ */
+function fromArgv(argv) {
+  if (!argv.every((word) => typeof word === 'string')) return undefined;
+  const words = /** @type {string[]} */ (argv);
+  const shell = SHELL_WRAPPERS.get(commandName(words[0] ?? ''));
+  const flag = words.findIndex((word, index) => index > 0 && /^-(l?c|lc|command)$/i.test(word));
+  if (shell && flag !== -1 && words[flag + 1] !== undefined) {
+    return { text: words[flag + 1] ?? '', shell: /** @type {'bash' | 'powershell'} */ (shell) };
+  }
+  return { text: words.join(' ') };
+}
 
 /** Claude Code's file tools and where they keep the path. */
 const CLAUDE_FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
@@ -646,14 +675,24 @@ export function readToolCall(agent, toolName, toolInput) {
   }
   if (toolName === 'Bash' || toolName === 'PowerShell') {
     const raw = input['command'];
-    const text = Array.isArray(raw) ? raw.join(' ') : raw;
-    if (typeof text !== 'string') return nothing;
+    const read = Array.isArray(raw)
+      ? fromArgv(raw)
+      : typeof raw === 'string'
+        ? { text: raw }
+        : undefined;
+    if (read === undefined) return nothing;
     /** @type {('bash' | 'powershell')[]} */
-    const shells =
-      agent === 'codex'
+    const shells = read.shell
+      ? [read.shell]
+      : agent === 'codex'
         ? ['bash', 'powershell']
         : [toolName === 'PowerShell' ? 'powershell' : 'bash'];
-    return { files: [], commands: shells.map((shell) => ({ text, shell })) };
+    const workdir = input['workdir'];
+    return {
+      files: [],
+      commands: shells.map((shell) => ({ text: read.text, shell })),
+      ...(typeof workdir === 'string' && workdir !== '' ? { workdir } : {}),
+    };
   }
   return nothing;
 }
@@ -675,13 +714,15 @@ export function readToolCall(agent, toolName, toolInput) {
  */
 export function decideToolCall(agent, call, cwd, deps = {}) {
   const { place = placeOf, ignored = isIgnored, rootOf = checkoutRoot } = deps;
+  // A command runs where the tool says (Codex's workdir), which need not be the session's cwd.
+  const runsIn = call.workdir === undefined ? cwd : resolve(cwd, fromMsysPath(call.workdir));
   for (const { text, shell } of call.commands) {
-    const reason = refuseCommand(text, cwd, place, shell);
+    const reason = refuseCommand(text, runsIn, place, shell);
     if (reason) return { decision: 'deny', reason };
   }
   const files = [
     ...call.files,
-    ...call.commands.flatMap(({ text, shell }) => patchedFiles(text, cwd, shell)),
+    ...call.commands.flatMap(({ text, shell }) => patchedFiles(text, runsIn, shell)),
   ];
   for (const file of files) {
     const reason = refuseEdit(file, cwd, place, ignored);
