@@ -90,19 +90,61 @@ let ownCommonDirCache = null;
 
 /**
  * @param {string} dir a directory, which may not exist yet
+ * @param {typeof git} [query] Git directory query, injectable for ownership-failure tests
  * @returns {Place} `primary` and `worktree` only for checkouts of this repository
  */
-export function placeOf(dir) {
-  const result = git(nearestExisting(dir), [
+export function placeOf(dir, query = git) {
+  const existing = nearestExisting(dir);
+  const result = query(existing, [
     'rev-parse',
     '--path-format=absolute',
     '--git-dir',
     '--git-common-dir',
   ]);
-  if (!result.ok) return placeByPath(nearestExisting(dir), ownCommonDir());
+  if (!result.ok) {
+    const root = registeredRoot(existing);
+    if (root !== undefined) {
+      return placeByPath(root, ownCommonDir()) === 'primary' ? 'primary' : 'worktree';
+    }
+    return placeByPath(existing, ownCommonDir());
+  }
   const [gitDir, commonDir] = result.stdout.split('\n').map(canonical);
   if (!commonDir || commonDir !== ownCommonDir()) return 'elsewhere';
   return gitDir === commonDir ? 'primary' : 'worktree';
+}
+
+/**
+ * Find the deepest registered checkout containing a path. Match directory boundaries, not sibling
+ * names: a similarly named folder or an unrelated repository is not a registered worktree.
+ * @param {string} dir
+ * @param {{ path: string }[]} worktrees
+ * @returns {string | undefined}
+ */
+export function registeredCheckoutRoot(dir, worktrees) {
+  const path = canonical(dir);
+  return worktrees
+    .map((tree) => canonical(tree.path))
+    .filter((root) => path === root || path.startsWith(root + sep))
+    .sort((a, b) => b.length - a.length)[0];
+}
+
+/**
+ * Git may refuse a sibling checkout under the Windows sandbox identity. Query its registration
+ * from the checkout containing this script instead; never change Git's ownership configuration.
+ * @param {string} dir
+ */
+function registeredRoot(dir) {
+  return registeredCheckoutRoot(dir, registeredWorktrees());
+}
+
+/** Git registrations read via the checkout containing the script, not the target checkout. */
+function registeredWorktrees() {
+  try {
+    if (ownCommonDir() === undefined) return [];
+    return listWorktrees(dirname(fileURLToPath(import.meta.url)));
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -112,7 +154,7 @@ export function placeOf(dir) {
  * judged by its path. Worktrees are its siblings, never inside it.
  * @param {string} dir an existing directory
  * @param {string | undefined} commonDir this repository's shared `.git` folder, canonical
- * @returns {Place} never `worktree`: a worktree Git cannot read is left alone
+ * @returns {Place} never `worktree`: sibling worktrees require a Git registration
  */
 export function placeByPath(dir, commonDir) {
   if (commonDir === undefined) return 'elsewhere';
@@ -569,13 +611,14 @@ export function refuseEdit(filePath, cwd, place = placeOf, ignored = isIgnored) 
 /**
  * The top directory of the checkout of this repository that holds `dir`.
  * @param {string} dir
+ * @param {typeof git} [query]
  * @returns {string | undefined} undefined outside this repository
  */
-function checkoutRoot(dir) {
+export function checkoutRoot(dir, query = git) {
   const existing = nearestExisting(dir);
-  if (placeOf(existing) === 'elsewhere') return undefined;
-  const top = git(existing, ['rev-parse', '--show-toplevel']);
-  return top.ok ? resolve(fromMsysPath(top.stdout)) : undefined;
+  if (placeOf(existing, query) === 'elsewhere') return undefined;
+  const top = query(existing, ['rev-parse', '--show-toplevel']);
+  return top.ok ? resolve(fromMsysPath(top.stdout)) : registeredRoot(existing);
 }
 
 /** The frozen prototype (ADR 0005 rule 7), relative to a checkout's top directory. */
@@ -909,28 +952,50 @@ function findUnfinished(cwd, merged) {
  * In the primary checkout it also reminds of worktrees whose pull request was merged; asking
  * GitHub may fail, and then only that reminder is left out.
  * @param {string} cwd
- * @param {{ merged?: (cwd: string) => string[] | undefined, agent?: Agent }} [options]
+ * @param {{ merged?: (cwd: string) => string[] | undefined, agent?: Agent, query?: typeof git }} [options]
  * @returns {string | undefined} nothing outside this repository
  */
-export function describeWorkspace(cwd, { merged = mergedBranches, agent = 'claude' } = {}) {
-  const here = placeOf(cwd);
+export function describeWorkspace(
+  cwd,
+  { merged = mergedBranches, agent = 'claude', query = git } = {},
+) {
+  const here = placeOf(cwd, query);
   if (here === 'elsewhere') return undefined;
-  const branch =
-    git(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD']).stdout || '（游离的 HEAD）';
-  const changes = git(cwd, ['status', '--porcelain']).stdout;
-  const worktrees = git(cwd, ['worktree', 'list']).stdout;
+  const head = query(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  const changes = query(cwd, ['status', '--porcelain']);
+  const worktrees = query(cwd, ['worktree', 'list']);
+  const registrations = !head.ok || !worktrees.ok ? registeredWorktrees() : [];
+  const root = registeredCheckoutRoot(cwd, registrations);
+  const registered = registrations.find(({ path }) => canonical(path) === root);
+  const branch = head.ok
+    ? head.stdout
+    : registered !== undefined
+      ? (registered.branch ?? '（游离的 HEAD）')
+      : changes.ok
+        ? '（游离的 HEAD）'
+        : '（无法读取分支）';
   const lines = ['工作区状态（由 SessionStart 钩子在会话开始时读取，之后可能变化）：'];
   lines.push(describeRole(here, branch, agent));
+  if (!changes.ok) lines.push('- 警告：Git 无法读取当前目录的修改状态，不应视为干净。');
   if (here === 'primary') {
-    if (branch !== 'main') {
+    if (branch !== 'main' && branch !== '（无法读取分支）') {
       lines.push('- 警告：主目录不在 main 上。先告诉用户，不要自己切换分支。');
     }
-    if (changes) {
+    if (changes.ok && changes.stdout) {
       lines.push('- 警告：主目录里有未提交的改动。先告诉用户，不要自己处理。');
     }
   }
   lines.push('- 工作树列表（别的会话可能正在使用其中的目录，不要改动别的 Issue 的工作树）：');
-  lines.push(...worktrees.split('\n').map((line) => `  ${line}`));
+  if (worktrees.ok) {
+    lines.push(...worktrees.stdout.split('\n').map((line) => `  ${line}`));
+  } else if (registrations.length > 0) {
+    lines.push('  Git 无法直接读取当前目录；以下是从本脚本所在工作树读取的登记信息：');
+    lines.push(
+      ...registrations.map(({ path, branch }) => `  ${path} [${branch ?? 'detached HEAD'}]`),
+    );
+  } else {
+    lines.push('  无法读取工作树列表。');
+  }
   if (here === 'primary') lines.push(...describeUnfinished(findUnfinished(cwd, merged), agent));
   return lines.join('\n');
 }
