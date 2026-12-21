@@ -4,7 +4,19 @@
 
 ## 现状
 
-建仓阶段。现在能玩的只有冻结的原型（`prototype/`），正式版按 [ADR 0001](docs/adr/0001-positioning-scope-and-milestones.md) 的里程碑推进，第一个是 `v0.1 规则核心`。
+正在按 [ADR 0001](docs/adr/0001-positioning-scope-and-milestones.md) 推进 `v0.1 规则核心`。[规则包](packages/core/src/index.ts) 已实现首关初始化、双钩摆动、发射和首次命中预测。完整一局仍需使用冻结的原型（`prototype/`）。
+
+## 验证规则核心
+
+在仓库根目录使用 Node.js 24 运行以下命令。
+
+```powershell
+npm ci
+npm run test:core
+npm run verify
+```
+
+`test:core` 用 Vitest 将相同输入交给规则包和原型，比较两者的状态和预测结果。`verify` 还会运行 ESLint、TypeScript 类型检查、流程脚本测试和原型自检。
 
 ## 试玩原型
 

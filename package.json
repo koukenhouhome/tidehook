@@ -2,7 +2,7 @@
   "name": "tidehook",
   "version": "0.0.0",
   "private": true,
-  "description": "Tidehook, a two-player co-op hook game. TypeScript monorepo on npm workspaces (ADR 0005); for now it holds the workflow tooling and the frozen prototype.",
+  "description": "Tidehook, a two-player co-op hook game. TypeScript monorepo on npm workspaces (ADR 0005).",
   "license": "UNLICENSED",
   "type": "module",
   "workspaces": [
@@ -25,9 +25,18 @@
     "sync:skills": "node scripts/sync-skills.mjs sync",
     "workspace": "node scripts/workspace.mjs",
     "ruleset": "node scripts/ruleset.mjs",
-    "verify": "npm run check:hooks && npm run check:skills && npm run format:check && npm run lint:workflows && npm test && npm run check:prototype"
+    "verify": "npm run check:hooks && npm run check:skills && npm run format:check && npm run lint:workflows && npm run lint && npm run typecheck && npm test && npm run test:core && npm run check:prototype",
+    "lint": "eslint packages",
+    "typecheck": "tsc -b",
+    "test:core": "vitest run packages/core"
   },
   "devDependencies": {
-    "prettier": "^3.10.3"
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.4",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
   }
 }
