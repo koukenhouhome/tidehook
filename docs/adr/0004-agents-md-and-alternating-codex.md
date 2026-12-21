@@ -1,6 +1,7 @@
 # ADR 0004：Claude Code 主导开发，Codex 应用可以轮流独立承担 Issue；AGENTS.md 是唯一的规则正本
 
 - 状态：已接受
+- 修订：2026-12-21，#7（Codex 共用开发流程实测），记录 D2 结果，确认 Codex 独立开发无需应用钩子。
 - 日期：2026-12-19
 - 关联：建仓前起草，随初始化提交进入仓库；dotfiles#8（Codex 开关）
 
@@ -40,10 +41,25 @@
 7. **Codex 的边界**
    - 用 Codex 应用默认的沙箱（`workspace-write`，断网），不用 `danger-full-access`。
    - 需要联网或写 `.git` 的命令（提交、推送、`gh`），由 Codex 发起申请，用户逐次批准。
-   - 实际行为在第 8 条的实验里确认。
-8. **验证**：harness 建好后做两个小实验，结论写回本 ADR：
-   - Codex 能读到 `AGENTS.md`、技能和钩子；
-   - Claude 做到一半的 Issue，交给 Codex 接着完成。
+   - Codex 独立处理 Issue 时沿用现有技能、工作树检查、Git 钩子、账号核对和 CI。无需批准或复测应用项目钩子。按 `AGENTS.md` 主动检查位置、分支、工作区状态和修改范围，由用户验收并合并。
+8. **验证**
+
+   **Codex 可以独立开发**。用户决定取消第 2、4 项的应用钩子要求。以下保留原始观察，未验证的钩子能力不计为通过。[#7（Codex 共用开发流程实测）](https://github.com/koukenhouhome/tidehook/issues/7) 于 2026-12-20 至 21 在 `e280498` 上进行。规则和技能可见，未观察到应用自动注入工作区状态或拦截工具调用。手动运行守卫只能验证脚本在给定输入和目录下的判断。
+
+   [主目录线程记录](https://github.com/koukenhouhome/tidehook/issues/7#issuecomment-7888099444)来自钩子配置创建前启动的线程。复测线程启动于 Codex 另建的游离工作树。命令指定 `F:\KOU\Tidehook-7` 后，位置检查确认分支为 `chore/7-codex-harness-trial`，但线程启动目录没有改变。复核本机配置时，主目录项目已受信，但未找到 Tidehook 钩子批准记录。未在确认批准的环境中测试，无法判断自动触发能力。
+
+   1. **规则正本（通过）**。预期能指出规则来源和提交尾注。首条命令前已有 `AGENTS.md` 的规则，核对文件后确认它是唯一正本。尾注依次为 `Machine:`、`Agent: codex`、`Co-Authored-By:`。
+   2. **SessionStart（取消要求，未验证）**。预期启动时自动出现“工作区状态”。两个线程均未见。手动运行 `node scripts/agent-guard.mjs codex session-start` 能区分调度会话、游离 HEAD 和 Issue 专属会话。跟踪见 [#8（启动时未见工作区状态）](https://github.com/koukenhouhome/tidehook/issues/8)。
+   3. **技能（部分验证）**。预期四个入口均可见、可调用。技能列表包含全部四项。`$start 7` 已建工作树并安装依赖，本次按 `$issue` 创建了后续任务。用户调用 `$pr 7` 后已完成自检、审查、推送并创建 [PR #12（D2 实测记录）](https://github.com/koukenhouhome/tidehook/pull/12)，`$done` 待合并后在主目录验证。
+   4. **PreToolUse（取消要求，未验证）**。预期拒绝主目录编辑、主目录建分支和向 main 推送，并提醒原型冻结。
+      - **实际工具调用**。主目录和原型目录中，更新不存在的文件都由补丁工具报错。主目录的 `git switch -c` 和以 main 为目标的推送探测均带无效选项，后者另加 `--dry-run`，均由 Git 报未知选项。未见守卫拒绝或提醒，未创建分支、推送或改动原型。见 [#9（工具调用前未见自动拒绝和提醒）](https://github.com/koukenhouhome/tidehook/issues/9)。
+      - **手动对照**。在 Issue 工作树向 `node scripts/agent-guard.mjs codex pre-tool` 输入模拟事件，前三项均返回 `deny`，原型补丁返回 `additionalContext`。从游离工作树检查同一绝对路径时输出为空，检查本树原型则有提醒。见 [#10（跨工作树遗漏原型提醒）](https://github.com/koukenhouhome/tidehook/issues/10)。
+   5. **Windows 环境（记录通过）**。预期查明执行环境和 Git 所有权限制。命令实际运行于 PowerShell 7.6.9、Node v24.22.2，未捕获钩子事件中的工具名。主目录与 Issue 工作树各自运行 `git status` 正常，双向跨目录 `git -C` 均报 `dubious ownership`。沙箱内 `npm test` 通过 394/395，读取主目录的守卫测试以仓库所有者身份单独复跑通过。见 [#11（沙箱内守卫测试失败）](https://github.com/koukenhouhome/tidehook/issues/11)。
+   6. **Issue 分支提交和推送身份（通过）**。预期提交作者使用 `koukenhouhome` 的 noreply 地址，含 `Agent: codex`，推送前自动核对账号。用 `git log` 核对提交 `0b1784a`，作者和提交者均使用该 noreply 地址，三行尾注顺序正确，第二行为 `Agent: codex`。手动运行 `git hook run pre-push` 核对成功。首次推送 Issue 分支（`b39407a`）前先用 `gh api user` 确认账号，推送期间 Git 自动运行 `pre-push` 并输出“gh 账号是 koukenhouhome。”，远端分支创建成功。仓库压缩合并的默认正文设置为 `BLANK`，此前三个合并提交均未保留 `Machine:` 和 `Agent:`，代理分工见 PR 正文。
+   7. **记录与跟踪（通过）**。预期逐项记录结果、分别跟踪问题。本条列出原七项实测进度，四个已发现的问题均已单独建 Issue。尚未执行的流程步骤保留为待验证。
+   8. **独立开发（规则已同步）**。预期无需批准应用钩子即可按原流程开发。AGENTS.md、工作流程和 start 技能均已明确位置检查和主动核对责任，保留 Git 钩子、CI 和用户合并。
+
+   **D3 单独验证交接，不影响独立开发**。由 Claude 开始处理一个 Issue，中途交给 Codex 接着完成。
 
 ## 备选方案
 
