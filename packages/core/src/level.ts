@@ -1,16 +1,20 @@
 // Preserve the prototype's state keys and item order for frame-by-frame comparisons.
-const radii = {
-  ore: 25,
-  gold: 36,
-  gem: 20,
-  rock: 30,
-  heart: 53,
-  clock: 24,
-  lens: 24,
-  boost: 24,
-};
+export const itemRules = {
+  ore: { radius: 25, points: 80, speed: 360 },
+  gold: { radius: 36, points: 160, speed: 210 },
+  gem: { radius: 20, points: 200, speed: 420 },
+  rock: { radius: 30, points: 10, speed: 136 },
+  heart: { radius: 53, points: 260, speed: 104 },
+  clock: { radius: 24, points: 0, speed: 420 },
+  lens: { radius: 24, points: 0, speed: 420 },
+  boost: { radius: 24, points: 0, speed: 420 },
+} as const;
 
-type ItemKind = keyof typeof radii;
+export const restingLength = 46;
+export const goal = 2200;
+
+type ItemKind = keyof typeof itemRules;
+
 export interface Item {
   id: number;
   k: ItemKind;
@@ -41,6 +45,7 @@ export interface Game {
   guide: boolean;
   fast: number;
   paired: boolean;
+  joint?: { start: number; id: number };
   mode: 'ready' | 'play' | 'closing' | 'done';
   notice: string;
   until: number;
@@ -49,13 +54,25 @@ export interface Game {
 }
 
 function hook(x: number, p: number): Hook {
-  return { x, p, a: 0, s: 'aim', d: 46, id: -1, hold: 0, shots: 0, hits: 0, flash: '', until: 0 };
+  return {
+    x,
+    p,
+    a: 0,
+    s: 'aim',
+    d: restingLength,
+    id: -1,
+    hold: 0,
+    shots: 0,
+    hits: 0,
+    flash: '',
+    until: 0,
+  };
 }
 
 function firstLevel(): Item[] {
   const items: Item[] = [];
   function add(k: ItemKind, x: number, y: number) {
-    items.push({ id: items.length, k, x, y, r: radii[k], state: 'free' });
+    items.push({ id: items.length, k, x, y, r: itemRules[k].radius, state: 'free' });
   }
 
   add('heart', 640, 521);
