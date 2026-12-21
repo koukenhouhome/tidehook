@@ -104,6 +104,8 @@
   - Shell：Claude 的 `Bash` 按 bash、`PowerShell` 按 PowerShell 解析。Windows 上 Codex 的 `Bash` 用哪种 shell 没有文档，同一条命令按两种都解析，任一种判定拒绝就拒绝（#3 决定 1，宁可多拦；实际 shell 在 Codex 实验里确认后再收窄）。
   - 两个代理的输出格式相同（`permissionDecision: "deny"`），只有原型提醒不同：Claude 用 `ask`，Codex 不支持 `ask`（钩子会被记为失败、工具照常执行），改用 `additionalContext` 提醒（#3 决定 2）。
   - Codex 独立开发不依赖项目钩子，无需批准或复测。开始处理已有 Issue 时，在目标工作树依次运行 `git rev-parse --show-toplevel`、`node scripts/workspace.mjs check <编号>`、`git status`。位置或分支不符就停下。修改前主动核对范围与原型标签。Git 钩子和 CI 仍然必需。
+  - 若专门验证 Codex 应用钩子（#8、#9），项目受信任不等于各钩子已获批准。按 [Codex 钩子文档](https://developers.openai.com/codex/hooks)，由用户在应用的 Review hooks 或 Settings → Hooks（CLI 中 `/hooks`）查看并批准当前定义，再分别从主目录和 Issue 工作树新开线程。记录自动事件、手动 JSON 输入与 Git／工具本身报错，不能用手动脚本结果代替自动触发证据。无法查看批准状态或观察自动事件时，保留为未验证；不绕过信任检查。
+  - Windows 沙箱下 Git 可能因所有权拒绝读取另一个工作树（#10、#11）。守卫先尝试正常 Git 查询，失败时从脚本所在的可信工作树读取 `git worktree list --porcelain`，仅用 Git 登记的目录补足识别及原型冻结提醒，不信任仅名称相似的目录。会话状态读取失败时明确标示未知，不把它当作无改动；不修改 `safe.directory`。相关测试使用临时真实 Git 仓库及工作树，不依赖用户主目录的所有权。
 - **作者身份**：仓库本地配置（`.git/config`，所有工作树共用）固定 `user.email` 为 `koukenhouhome` 的 noreply 地址，推送凭据只走 `gh auth git-credential`（ADR 0002 第 4 条）。会话里设置了 `GIT_AUTHOR_EMAIL` 这类环境变量时，它们优先于仓库配置；值不是这个地址时 `pre-commit` 会拒绝。
 - **邮箱检查允许的地址**：`*@users.noreply.github.com`、`noreply@github.com`、`noreply@anthropic.com`（提交尾注里的），以及保留给示例的域名 `example.com`、`example.org`、`example.net` 和 `.test`、`.invalid`。只检查新增的行，删掉一行旧地址不会被拒绝。确实需要别的地址时，在 `scripts/git-hooks.mjs` 的允许清单里加上，并在 PR 里说明原因。
 - **推送时核对账号**：`gh` 不可用、未登录或联网失败时也拒绝推送（推送本来就需要网络）。账号的登录和切换由用户本人操作，Claude 不运行 `gh auth login/logout/switch`。

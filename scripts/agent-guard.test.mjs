@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, dirname, join, resolve, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, it } from 'node:test';
 import {
   askPrototypeEdit,
@@ -23,7 +24,7 @@ import {
   refuseEdit,
   unfinishedWorktrees,
 } from './agent-guard.mjs';
-import { issueOfBranch, listWorktrees, primaryRoot } from './workspace.mjs';
+import { issueOfBranch, listWorktrees } from './workspace.mjs';
 
 /** node:test has no `it.each`; this adds a table form (rows spread, %s and %j in titles). */
 function each(table) {
@@ -586,18 +587,141 @@ describe('with the real repository', () => {
     assert.ok(!description.includes('还没有收尾'));
     if (placeOf(REPO) === 'worktree') assert.deepStrictEqual(asked, []);
   });
+});
 
-  it('reminds of merged worktrees in the primary checkout, never of the primary itself', () => {
-    // Read-only: the primary checkout is only described, never changed.
-    const primary = primaryRoot(REPO);
-    const worktrees = listWorktrees(primary);
-    const branches = worktrees.flatMap(({ branch }) => (branch ? [branch] : []));
-    const description = describeWorkspace(primary, { merged: () => branches }) ?? '';
-    // CI has only the primary checkout, so there is nothing to remind of there.
-    const others = worktrees.filter(({ branch }) => branch && branch !== 'main');
-    assert.strictEqual(description.includes('还没有收尾'), others.length > 0);
-    for (const { branch } of others) assert.ok(description.includes(`（${branch}）`));
-    assert.doesNotMatch(description, /（main）/);
+describe('with isolated real Git worktrees', () => {
+  it('reports merged but not open worktrees, and guards registered checkouts even when a Git query fails', async (t) => {
+    // The Windows sandbox may not own the user's actual main checkout. Exercise real Git in a
+    // repository owned by the test process instead, independent of the host's worktree layout.
+    const temp = realpathSync.native(tmpdir());
+    const root = realpathSync.native(mkdtempSync(join(temp, 'agent-guard-')));
+    t.after(() => {
+      assert.strictEqual(dirname(root), temp);
+      assert.ok(basename(root).startsWith('agent-guard-'));
+      rmSync(root, { recursive: true, force: true });
+    });
+    const primary = join(root, 'repo');
+    const merged = join(root, 'repo-42');
+    const open = join(root, 'repo-43');
+    const other = join(root, 'repo-420');
+    const git = (cwd, ...args) => {
+      const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+      assert.strictEqual(result.status, 0, result.stderr);
+      return result.stdout.trim();
+    };
+    git(root, 'init', '--quiet', '-b', 'main', primary);
+    git(primary, 'config', 'user.name', 'Test');
+    git(primary, 'config', 'user.email', 'test@example.com');
+    git(primary, 'config', 'commit.gpgsign', 'false');
+    mkdirSync(join(primary, 'scripts'));
+    for (const file of ['agent-guard.mjs', 'workspace.mjs']) {
+      copyFileSync(join(REPO, 'scripts', file), join(primary, 'scripts', file));
+    }
+    mkdirSync(join(primary, 'prototype'));
+    writeFileSync(join(primary, 'prototype', 'fixture.txt'), 'frozen\n');
+    git(primary, 'add', '.');
+    git(primary, 'commit', '--quiet', '-m', 'fixture');
+    git(primary, 'worktree', 'add', '--quiet', '-b', 'chore/42-merged', merged);
+    git(primary, 'worktree', 'add', '--quiet', '-b', 'chore/43-open', open);
+    git(root, 'init', '--quiet', other);
+    assert.strictEqual(listWorktrees(merged).length, 3);
+
+    // Import the guard from the fixture checkout so its own repository is the fixture.
+    const guard = await import(pathToFileURL(join(merged, 'scripts', 'agent-guard.mjs')).href);
+    const description = guard.describeWorkspace(primary, {
+      merged: () => ['main', 'chore/42-merged'],
+    });
+    assert.ok(description.includes('还没有收尾'));
+    assert.ok(description.includes('（chore/42-merged）'));
+    assert.doesNotMatch(description, /（main）|（chore\/43-open）/);
+    assert.ok(!guard.describeWorkspace(primary, { merged: () => [] }).includes('还没有收尾'));
+    assert.ok(
+      !guard
+        .describeWorkspace(merged, { merged: () => ['chore/42-merged'] })
+        .includes('还没有收尾'),
+    );
+
+    // Exercise the real command-line JSON protocol separately from automatic app delivery.
+    const event = (mode, input) => {
+      const result = spawnSync(
+        process.execPath,
+        [join(merged, 'scripts', 'agent-guard.mjs'), 'codex', mode],
+        { cwd: merged, input: JSON.stringify(input), encoding: 'utf8' },
+      );
+      assert.strictEqual(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout).hookSpecificOutput;
+    };
+    const session = (cwd) => event('session-start', { cwd, hook_event_name: 'SessionStart' });
+    assert.ok(
+      session(primary).additionalContext.includes(guard.describeRole('primary', 'main', 'codex')),
+    );
+    assert.ok(
+      session(merged).additionalContext.includes(
+        guard.describeRole('worktree', 'chore/42-merged', 'codex'),
+      ),
+    );
+
+    const patch = (file) => ({ files: [file], commands: [] });
+    const frozen = join(open, 'prototype', 'new', 'fixture.txt');
+    assert.strictEqual(guard.decideToolCall('codex', patch(frozen), merged)?.decision, 'remind');
+    assert.strictEqual(guard.decideToolCall('claude', patch(frozen), merged)?.decision, 'ask');
+    assert.strictEqual(guard.placeOf(other), 'elsewhere');
+    const preTool = (tool_name, tool_input) =>
+      event('pre-tool', { cwd: merged, tool_name, tool_input });
+    assert.strictEqual(
+      preTool('Bash', { command: 'git switch -c example', workdir: primary }).permissionDecision,
+      'deny',
+    );
+    assert.strictEqual(
+      preTool('Bash', { command: 'git push origin main' }).permissionDecision,
+      'deny',
+    );
+    assert.ok(
+      preTool('apply_patch', {
+        command: `*** Begin Patch\n*** Add File: ${frozen}\n+x\n*** End Patch`,
+      }).additionalContext.includes('冻结的原型'),
+    );
+
+    // Simulate an unreadable target while keeping the actual git worktree list query intact.
+    const unavailable = () => ({ ok: false, stdout: '' });
+    const fallbackDescription = guard.describeWorkspace(primary, {
+      query: unavailable,
+      merged: () => undefined,
+    });
+    assert.ok(fallbackDescription.includes(guard.describeRole('primary', 'main')));
+    assert.ok(fallbackDescription.includes('不应视为干净'));
+    assert.ok(fallbackDescription.includes('登记信息'));
+    assert.ok(!fallbackDescription.includes('主目录不在 main 上'));
+    assert.ok(
+      guard
+        .describeWorkspace(open, { query: unavailable })
+        .includes(guard.describeRole('worktree', 'chore/43-open')),
+    );
+    const deps = {
+      place: (dir) => guard.placeOf(dir, unavailable),
+      rootOf: (dir) => guard.checkoutRoot(dir, unavailable),
+    };
+    assert.strictEqual(
+      guard.decideToolCall('codex', patch(frozen), merged, deps)?.decision,
+      'remind',
+    );
+    assert.strictEqual(
+      guard.decideToolCall('claude', patch(frozen), merged, deps)?.decision,
+      'ask',
+    );
+    assert.strictEqual(
+      guard.decideToolCall('codex', patch(join(primary, 'prototype', 'fixture.txt')), merged, deps)
+        ?.decision,
+      'deny',
+    );
+    assert.strictEqual(
+      guard.decideToolCall('codex', patch(join(other, 'prototype', 'fixture.txt')), merged, deps),
+      undefined,
+    );
+    assert.strictEqual(
+      guard.decideToolCall('codex', patch(join(open, 'docs', 'fixture.txt')), merged, deps),
+      undefined,
+    );
   });
 });
 
