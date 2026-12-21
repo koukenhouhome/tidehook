@@ -8,8 +8,8 @@ name: CI
 # The protect-main ruleset (.github/rulesets/protect-main.json, #2) requires these four jobs by the
 # check run's name, which is each job's `name:` below, not its id. Renaming a job means changing
 # the ruleset file and applying it (node scripts/ruleset.mjs apply) in the same PR;
-# scripts/ruleset.test.mjs fails until the two match. TypeScript checks (ESLint, tsc, Vitest) join
-# `checks` through `npm run verify` later, so the ruleset does not change when they arrive (#1).
+# scripts/ruleset.test.mjs fails until the two match. TypeScript checks (ESLint, tsc, Vitest) run
+# inside `checks` through `npm run verify`.
 on:
   pull_request:
 
@@ -48,8 +48,8 @@ jobs:
       # Also enables the Git hooks through `prepare`, which `verify` checks.
       - run: npm ci
       # Hook check, skills in sync (#3), Prettier, workflow lint (actionlint is not installed here:
-      # the workflows job runs it), workflow script tests and the prototype's own checks (ADR 0005
-      # rule 7).
+      # the workflows job runs it), TypeScript checks, workflow script tests and the prototype's
+      # own checks (ADR 0005 rule 7).
       - run: npm run verify
 
   scripts-windows:

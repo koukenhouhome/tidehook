@@ -89,7 +89,7 @@ Claude Code 是主力；Codex 只在用户亲自打开时工作，可以独立�
 
 ## 检查
 
-- `npm run verify`：Git 钩子是否启用、两边技能一致、Prettier、actionlint、流程脚本测试（`node:test`）、`node prototype/check.cjs`。PR 之前必须通过；CI 运行同样的检查。
+- `npm run verify`：Git 钩子是否启用、两边技能一致、Prettier、actionlint、ESLint、TypeScript 类型检查、流程脚本测试（`node:test`）、规则核心测试（Vitest）、`node prototype/check.cjs`。PR 之前必须通过；CI 运行同样的检查。
 - 流程脚本（`scripts/`）的改动要带测试。
 
 ## Codex 的边界（ADR 0004 第 7 条）
