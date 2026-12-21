@@ -86,7 +86,7 @@
 - **主目录**（放 `.git` 文件夹的目录）永远停在 `main`：不在里面编辑、提交、切换分支。只用来拉取最新代码、新建和删除工作树、阅读。
 - **每个 Issue 一个工作树（worktree）**：一个 Issue 对应一个分支 `<类型>/<编号>-<简短英文名>`（例如 `fix/12-first-collision-hit`）、一个同级目录 `<主目录>-<编号>`（例如 `F:\KOU\Tidehook-12`）、一个 PR。实现、提交、`npm run verify` 和用户验收都在这个目录里做。
 - **原因**：几个 Claude 会话和用户可能同时在工作，谁也看不见别人。共用一个目录时，一方切换分支会把另一方没提交的修改带走，提交就可能落在 `main` 上（Wakarito 2026-11-13 发生过）。
-- **原型冻结**：`prototype/` 不改，除非 Issue 带 `area:prototype`（ADR 0005 第 7 条）。编辑这个目录里的文件前，守卫钩子在 Claude Code 里请用户确认；Codex 的钩子不支持“询问”，只给代理一段提醒，修改照常进行（#3 决定 2）。
+- **原型冻结**：`prototype/` 不改，除非 Issue 带 `area:prototype`（ADR 0005 第 7 条）。编辑这个目录里的文件前，守卫钩子在 Claude Code 里请用户确认；Codex 仅在钩子生效时收到提醒，必须自行核对标签（#3 决定 2）。
 
 ### 机器检查（分层）
 
@@ -103,7 +103,7 @@
   - 适配层 `readToolCall` 把两个代理的工具调用转换成同样的两样东西：要改哪些文件、要运行的命令文字和 shell。Claude 的 `Edit`/`Write` 直接给出路径；Codex 的 `apply_patch` 把路径写在补丁正文里（`*** Add File:`、`*** Update File:`、`*** Delete File:`、`*** Move to:`），脚本从正文里读出来。命令里夹带补丁（`apply_patch <<'EOF' …`）时同样当作编辑检查（#3 决定 4）。
   - Shell：Claude 的 `Bash` 按 bash、`PowerShell` 按 PowerShell 解析。Windows 上 Codex 的 `Bash` 用哪种 shell 没有文档，同一条命令按两种都解析，任一种判定拒绝就拒绝（#3 决定 1，宁可多拦；实际 shell 在 Codex 实验里确认后再收窄）。
   - 两个代理的输出格式相同（`permissionDecision: "deny"`），只有原型提醒不同：Claude 用 `ask`，Codex 不支持 `ask`（钩子会被记为失败、工具照常执行），改用 `additionalContext` 提醒（#3 决定 2）。
-  - Codex 的项目钩子要用户在 Codex 里信任项目和钩子后才生效，钩子文件每改一次都要重新信任；钩子命令以线程的工作目录为当前目录，线程要开在主目录或工作树的根目录。Codex 文档自己也说工具钩子只是护栏，不是完整的强制边界。
+  - Codex 独立开发不依赖项目钩子，无需批准或复测。开始处理已有 Issue 时，在目标工作树依次运行 `git rev-parse --show-toplevel`、`node scripts/workspace.mjs check <编号>`、`git status`。位置或分支不符就停下。修改前主动核对范围与原型标签。Git 钩子和 CI 仍然必需。
 - **作者身份**：仓库本地配置（`.git/config`，所有工作树共用）固定 `user.email` 为 `koukenhouhome` 的 noreply 地址，推送凭据只走 `gh auth git-credential`（ADR 0002 第 4 条）。会话里设置了 `GIT_AUTHOR_EMAIL` 这类环境变量时，它们优先于仓库配置；值不是这个地址时 `pre-commit` 会拒绝。
 - **邮箱检查允许的地址**：`*@users.noreply.github.com`、`noreply@github.com`、`noreply@anthropic.com`（提交尾注里的），以及保留给示例的域名 `example.com`、`example.org`、`example.net` 和 `.test`、`.invalid`。只检查新增的行，删掉一行旧地址不会被拒绝。确实需要别的地址时，在 `scripts/git-hooks.mjs` 的允许清单里加上，并在 PR 里说明原因。
 - **推送时核对账号**：`gh` 不可用、未登录或联网失败时也拒绝推送（推送本来就需要网络）。账号的登录和切换由用户本人操作，Claude 不运行 `gh auth login/logout/switch`。
@@ -162,7 +162,7 @@ Claude Code 是主力。Codex 应用只在用户亲自打开时工作，可以�
   4. 有疑问先问用户，再接着做。
 - **记录**：提交尾注在 `Machine:` 之后加一行 `Agent: claude` 或 `Agent: codex`；PR 的“代理分工”写明哪些部分由哪个代理完成、交接点在哪个提交。查看：`git log --format='%h %(trailers:key=Agent,valueonly,separator=) %s'`。
 - **Codex 的边界**（ADR 0004 第 7 条）：用默认沙箱（`workspace-write`，断网），不用 `danger-full-access`；提交、推送、`gh` 这类需要联网或写 `.git` 的命令由 Codex 申请、用户逐次批准。
-- **还没验证的**：Codex 能否读到 `AGENTS.md`、技能和钩子，Windows 上的 shell、Node 版本、提交和推送是否顺利（D2 实验）；Claude 做到一半交给 Codex 接着完成（D3 交接演练）。结论写回 ADR 0004。
+- **独立开发**：Codex 可按同一流程从 Issue 做到 PR，用户验收并合并。D2 实测结果见 ADR 0004 第 8 条。D3 只验证中途交接，独立开发无需等待 D3。
 
 做不做、选哪个大方案仍然在 `/start` 之前定：带 `status:needs-decision` 的 Issue 不能 `/start`。专属会话只处理实现层面的决策。理由：大方案可能决定不做，那时建好的工作树和依赖安装就白费了；先定方案、细节边做边定也是业界常规做法。
 

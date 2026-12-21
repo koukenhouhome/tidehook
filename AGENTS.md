@@ -39,7 +39,7 @@ Tidehook 是固定两人合作的横屏摆钩游戏，先做网页版，用 Type
 
 ## 原型冻结
 
-`prototype/` 是重写的标准答案，不改（ADR 0005 第 7 条）。只有带 `area:prototype` 的 Issue 才改它。守卫钩子会提醒：Claude Code 里请用户逐次确认，Codex 里给出提醒（Codex 的钩子不支持“询问”）。收到提醒而这个 Issue 不带 `area:prototype` 时，撤回修改并告诉用户。
+`prototype/` 是重写的标准答案，不改（ADR 0005 第 7 条）。只有带 `area:prototype` 的 Issue 才改它。Claude Code 的守卫逐次请用户确认。Codex 修改前自行核实标签。发现误改而这个 Issue 不带 `area:prototype` 时，撤回修改并告诉用户。
 
 ## GitHub 账号和身份
 
@@ -85,7 +85,7 @@ Claude Code 是主力；Codex 只在用户亲自打开时工作，可以独立�
 ## 技能和钩子
 
 - **技能**：正本在 `.agents/skills/`（Codex 从这里读）。`.claude/skills/` 是给 Claude Code 的逐字节副本：只改正本，然后运行 `npm run sync:skills`，两个目录一起提交。两边不一致时 `npm run verify` 失败。
-- **守卫钩子**：`scripts/agent-guard.mjs`，由 `.claude/settings.json` 和 `.codex/hooks.json` 调用。它在工具调用之前拒绝工作区规则不允许的操作（主目录里的编辑和分支操作、推送到 `main`、强制推送、合并 PR、切换账号），并提醒原型冻结。它只是提醒层；真正的强制靠 Git 钩子（`.githooks/`）、CI 和服务器端规则集 `protect-main`（ADR 0004 第 4 条）。被它拒绝时按理由换做法，不想办法绕过。
+- **守卫钩子**：`scripts/agent-guard.mjs`，由 `.claude/settings.json` 和可选的 `.codex/hooks.json` 配置。启用时在工具调用之前拒绝工作区规则不允许的操作（主目录里的编辑和分支操作、推送到 `main`、强制推送、合并 PR、切换账号），并提醒原型冻结。它只是提醒层；真正的强制靠 Git 钩子（`.githooks/`）、CI 和服务器端规则集 `protect-main`（ADR 0004 第 4 条）。被它拒绝时按理由换做法，不想办法绕过。
 
 ## 检查
 
@@ -96,4 +96,4 @@ Claude Code 是主力；Codex 只在用户亲自打开时工作，可以独立�
 
 - 用 Codex 应用默认的沙箱（`workspace-write`，断网），不用 `danger-full-access`。
 - 需要联网或写 `.git` 的命令（提交、推送、`gh`）由 Codex 发起申请，用户逐次批准。
-- 项目钩子 `.codex/hooks.json` 要用户在 Codex 里信任后才生效，钩子文件每改一次都要重新信任。钩子命令按线程的工作目录找脚本，所以线程要开在主目录或工作树的根目录。
+- Codex 可独立承担 Issue，不要求启用或复测 `.codex/hooks.json`。开始处理已有 Issue 时，在目标工作树运行 `git rev-parse --show-toplevel`、`node scripts/workspace.mjs check <编号>` 和 `git status`，位置或分支不符就停下。主动核对原型标签和操作范围，不等应用提醒。Git 钩子、账号核对、验证和用户验收合并照常执行。
