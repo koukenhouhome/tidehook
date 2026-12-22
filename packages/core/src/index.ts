@@ -9,3 +9,4 @@ export {
   type RoundMedal,
   type PlayerRoundStats,
 } from './round-result.ts';
+export { createLocalReplayRecorder } from './local-replay-recorder.ts';
