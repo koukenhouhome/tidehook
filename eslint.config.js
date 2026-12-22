@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 export default defineConfig(
   { ignores: ['prototype/**', '**/dist/**', '.work/**'] },
   {
-    files: ['packages/**/*.ts'],
+    files: ['packages/**/*.ts', 'apps/**/*.ts'],
     extends: [js.configs.recommended, tseslint.configs.recommended],
   },
   {

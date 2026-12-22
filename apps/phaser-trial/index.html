@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>潮汐矿湾 · Phaser 单场景试验</title>
+  </head>
+  <body>
+    <main>
+      <header>
+        <svg
+          class="mark"
+          viewBox="0 0 36 36"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="3.3"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="18" cy="6" r="3.5" />
+          <path d="M18 10v20M11 14h14M4 20q2 9 14 11 12-2 14-11M3 25l1-6 6 2m16 0 6-2 1 6" />
+        </svg>
+        <h1>Tidehook</h1>
+        <span class="sub">单场景试验</span>
+        <span id="engine">Phaser</span>
+        <span class="backend" id="backend">加载中</span>
+      </header>
+      <section id="stage" aria-label="潮汐矿湾首关回放">
+        <div id="game"></div>
+        <div class="hud score">
+          <svg viewBox="0 0 30 30" aria-hidden="true">
+            <path fill="#ffa41b" stroke="#ffda5c" stroke-width="2" d="M2 11 9 4H21L28 11 15 26Z" />
+            <path fill="#fff5a6" d="M2 11 9 4H21L10 11Z" />
+            <path fill="#ffdf4a" d="M10 11H21L15 26Z" />
+          </svg>
+          <b id="score">0</b><small>/ 2200</small>
+        </div>
+        <div class="hud timer">
+          <svg
+            viewBox="0 0 26 26"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.4"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="13" cy="14" r="9" />
+            <path d="M13 9v5l3 2M10 2h6" />
+          </svg>
+          <b id="seconds">60</b><small>秒</small>
+        </div>
+        <div class="hud level">潮汐矿湾 <i></i> 01</div>
+        <div id="notice" role="status"></div>
+      </section>
+      <section class="panel" aria-label="渲染采样">
+        <div class="metric rate">
+          <span
+            ><svg
+              viewBox="0 0 24 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M0 10h5l4-8 5 16 3-8h7" /></svg
+            >平均帧率</span
+          >
+          <strong id="fps">—</strong> FPS
+        </div>
+        <div class="metric"><span>采样时间</span><strong id="sample">0.0</strong> s</div>
+        <div class="metric"><span>渲染间隔数</span><strong id="count">0</strong></div>
+        <div class="metric">
+          <span>逻辑帧 · 60 Hz</span><strong id="tick">0</strong> / <b id="total">3974</b>
+        </div>
+        <div class="actions">
+          <button id="reset" aria-label="重置试验" title="重置试验" disabled>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 10a8 8 0 1 1 1 7M4 4v6h6" />
+            </svg>
+          </button>
+          <button id="control" disabled>
+            <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path class="play" d="M4 2L18 10 4 18Z" />
+              <path class="pause" d="M4 3h4v14H4zM12 3h4v14h-4z" /></svg
+            ><span id="action">正在加载</span>
+          </button>
+        </div>
+      </section>
+      <footer>
+        <span id="status" role="status">正在加载场景</span
+        ><span class="note">固定双人回放 · 1280 × 720</span><span>离开页面自动暂停采样</span>
+      </footer>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
