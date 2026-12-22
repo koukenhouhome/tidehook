@@ -67,6 +67,22 @@ game = stepLocalRound(game, [
 
 动作按数组顺序应用。进行中或收工时重复开始无效。结算后传入 `{ type: 'start' }` 会返回新对局。调用方负责将键盘或触控事件转换为动作。
 
+### 读取首关结算
+
+用 `getFirstRoundResult(game)` 查询结算结果。准备中、对局中或收工时返回 `undefined`。终局结果包含团队得分、配额、奖章、合拉次数及按左、右顺序排列的出钩与命中数。2,200 分为铜章，2,500 分为银章，2,800 分为金章。
+
+```ts
+import { getFirstRoundResult, playReplay } from '@tidehook/core';
+
+const game = playReplay({
+  version: 1,
+  readyFrames: 0,
+  inputs: [{ frame: 0, player: 0 }],
+});
+const result = getFirstRoundResult(game);
+console.log(result?.score, result?.players[0].hits); // 80 1
+```
+
 ## 回放首关
 
 `playReplay` 接受可用 JSON 保存的 `ReplayV1` 记录，每次从独立的首关初始状态开始，返回结算后的游戏状态。在仓库根目录用 Node.js 24 运行下面的示例，两次都应得到 260 分。
