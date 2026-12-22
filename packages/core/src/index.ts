@@ -10,3 +10,4 @@ export {
   type PlayerRoundStats,
 } from './round-result.ts';
 export { createLocalReplayRecorder } from './local-replay-recorder.ts';
+export { createFixedStepClock, LOCAL_TICK_RATE } from './fixed-step-clock.ts';

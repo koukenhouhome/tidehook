@@ -1,3 +1,4 @@
+import { LOCAL_TICK_RATE } from './fixed-step-clock.ts';
 import { fire } from './aiming.ts';
 import { init, type Game } from './level.ts';
 import { step } from './round.ts';
@@ -20,6 +21,6 @@ export function stepLocalRound(game: Game, actions: readonly LocalRoundAction[] 
     if (current.mode === 'ready') current.mode = 'play';
   }
 
-  step(current, 1 / 60);
+  step(current, 1 / LOCAL_TICK_RATE);
   return current;
 }
