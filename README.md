@@ -106,6 +106,23 @@ console.log(playReplay(replay).score, playReplay(replay).score);
 - 省略没有按键的帧。最后一次按键后继续推进到 `done`，之后的按键不再生效。播放前会检查整份记录，未知版本、乱序、错误帧号或玩家编号都会报错。
 - 可用 `playReplay(replay, (game, frame) => { ... })` 逐帧观察。准备帧编号从 `-readyFrames` 到 `-1`。回调收到每帧结束时的同一个游戏对象，请勿修改，保留快照时先复制。
 
+### 记录同屏回放
+
+需要录制时，创建一个 `createLocalReplayRecorder()`，用它的 `advance(actions)` 代替直接调用 `stepLocalRound`。每次调用推进一个逻辑帧，返回独立的状态快照供读取和绘制。结算后 `exportReplay()` 返回可用 JSON 保存的 `ReplayV1`。重开时请先导出上一局。
+
+```ts
+import { createLocalReplayRecorder, playReplay } from '@tidehook/core';
+
+const recorder = createLocalReplayRecorder();
+recorder.advance(); // One ready frame
+let game = recorder.advance([{ type: 'start' }, { type: 'fire', player: 0 }]);
+while (game.mode !== 'done') game = recorder.advance();
+const replay = recorder.exportReplay();
+if (replay) console.log(playReplay(replay).score); // 80
+```
+
+记录只保存在内存中。准备时间超过播放器默认上限时，回放调用需显式调高 `maxReadyFrames`。
+
 ## 复现差分测试
 
 `npm run verify` 会运行 [1,000 局差分测试](packages/core/test/differential.test.ts)。每局使用独立种子，首局为 12345，之后每局递增 104729。原型读取每帧双人按键，规则包读取回放记录。测试逐帧核对完整状态，包括准备和收工阶段，并在结束时核对分数。
