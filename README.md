@@ -83,6 +83,23 @@ const result = getFirstRoundResult(game);
 console.log(result?.score, result?.players[0].hits); // 80 1
 ```
 
+### 从浏览器时间推进逻辑帧
+
+`createFixedStepClock()` 接受同一单调时钟的毫秒时间戳，例如 `performance.now()`，返回自第一次采样以来的累计 60 Hz 目标帧数。客户端维护已推进的帧数，每次更新补算到目标帧。
+
+```ts
+import { createFixedStepClock } from '@tidehook/core';
+
+const clock = createFixedStepClock();
+clock.update(1000); // 0
+clock.update(1010); // 0
+clock.suspend();
+clock.update(5000); // 0
+clock.update(5007); // 1
+```
+
+页面隐藏或暂停时调用 `suspend()`。下一次采样跳过暂停间隔，之前累计不足一帧的时间仍会保留。前台慢帧会保留经过的时间，供客户端补算。
+
 ## 回放首关
 
 `playReplay` 接受可用 JSON 保存的 `ReplayV1` 记录，每次从独立的首关初始状态开始，返回结算后的游戏状态。在仓库根目录用 Node.js 24 运行下面的示例，两次都应得到 260 分。

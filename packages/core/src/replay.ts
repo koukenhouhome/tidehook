@@ -1,9 +1,9 @@
+import { LOCAL_TICK_RATE } from './fixed-step-clock.ts';
 import { fire } from './aiming.ts';
 import { init, type Game } from './level.ts';
 import { step } from './round.ts';
 
-const framesPerSecond = 60;
-const defaultMaxReadyFrames = 60 * 60 * framesPerSecond;
+const defaultMaxReadyFrames = 60 * 60 * LOCAL_TICK_RATE;
 
 export interface ReplayV1 {
   readonly version: 1;
@@ -56,7 +56,7 @@ export function playReplay(
       fire(game, replay.inputs[next]!.player);
       next++;
     }
-    step(game, 1 / framesPerSecond);
+    step(game, 1 / LOCAL_TICK_RATE);
     onFrame?.(game, frame);
   }
   return game;

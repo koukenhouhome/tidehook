@@ -1,7 +1,15 @@
-import { fire, init, step, type Game, type Hook, type ReplayV1 } from '@tidehook/core';
+import {
+  createFixedStepClock,
+  fire,
+  init,
+  LOCAL_TICK_RATE,
+  step,
+  type Game,
+  type Hook,
+  type ReplayV1,
+} from '@tidehook/core';
 
 export const expected = { frames: 3974, score: 2990 };
-export const rate = 60;
 
 // Same two players as the full-round regression test in @tidehook/core.
 const inputs: ReplayV1['inputs'][number][] = [];
@@ -26,12 +34,15 @@ export class Trial {
 
   game: Game = init();
   frame = 0;
-  elapsed = 0;
   intervals = 0;
   sampleMs = 0;
   private cursor = 0;
-  private lastUpdate?: number;
+  private readonly clock = createFixedStepClock();
   private lastRender?: number;
+
+  get elapsed() {
+    return this.clock.elapsedMs;
+  }
 
   get fps() {
     return this.sampleMs ? (1000 * this.intervals) / this.sampleMs : 0;
@@ -47,21 +58,19 @@ export class Trial {
 
   // Drop the interval spanning a pause, but retain completed samples.
   suspend() {
-    delete this.lastUpdate;
+    this.clock.suspend();
     delete this.lastRender;
   }
 
   update(now: number) {
     if (this.contextLost || this.game.mode === 'done') return;
+    const target = this.clock.update(now);
     if (this.game.mode === 'ready') this.game.mode = 'play';
-    this.elapsed += now - (this.lastUpdate ?? now);
-    this.lastUpdate = now;
-    const target = Math.floor((this.elapsed * rate) / 1000);
     while (this.frame < target) {
       while (replay.inputs[this.cursor]?.frame === this.frame) {
         fire(this.game, replay.inputs[this.cursor++]!.player);
       }
-      step(this.game, 1 / rate);
+      step(this.game, 1 / LOCAL_TICK_RATE);
       this.frame++;
       if (this.finished()) break;
     }
