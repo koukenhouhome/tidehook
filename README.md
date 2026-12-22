@@ -50,6 +50,23 @@ console.log({ score: game.score, passed: game.score >= goal });
 "
 ```
 
+### 同屏对局操作
+
+客户端每个逻辑帧调用一次 `stepLocalRound(game, actions)`，并保存返回值。准备阶段传入空数组即可推进摆动。以下示例从同一帧开始对局并发射双钩。
+
+```ts
+import { init, stepLocalRound } from '@tidehook/core';
+
+let game = init();
+game = stepLocalRound(game, [
+  { type: 'start' },
+  { type: 'fire', player: 0 },
+  { type: 'fire', player: 1 },
+]);
+```
+
+动作按数组顺序应用。进行中或收工时重复开始无效。结算后传入 `{ type: 'start' }` 会返回新对局。调用方负责将键盘或触控事件转换为动作。
+
 ## 回放首关
 
 `playReplay` 接受可用 JSON 保存的 `ReplayV1` 记录，每次从独立的首关初始状态开始，返回结算后的游戏状态。在仓库根目录用 Node.js 24 运行下面的示例，两次都应得到 260 分。
