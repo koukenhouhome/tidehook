@@ -16,3 +16,6 @@ npm-debug.log*
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local playtest copies may contain individual observations.
+*.playtest.tsv
