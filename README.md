@@ -91,6 +91,10 @@ npm run test:core -- -t "round 1 seed 12345"
 - 局域网双人：在仓库根目录运行 `node prototype/server.cjs`，按终端里打印的地址打开。只在可信的家庭网络里使用。
 - 规则检查和模拟：`node prototype/check.cjs`。
 
+## 首轮真人试玩
+
+先阅读[主持与匿名记录指南](docs/playtest/README.md)，打印[双人观察表](docs/playtest/sheet.html)。取得双方同意后，按 5 对、每对至多 3 局观察。在仓库外的 TSV 副本录入，用 Node 24 离线生成汇总。先在仓库根目录运行 `node scripts/playtest.mjs --demo` 查看合成示例。
+
 ## 文档
 
 - [设计文档](docs/Tidehook-GDD.md)：玩法、数值、技术方案和开发计划。
