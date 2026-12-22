@@ -1,0 +1,40 @@
+import { goal, type Game } from './level.ts';
+
+export type RoundMedal = 'bronze' | 'silver' | 'gold';
+
+export interface PlayerRoundStats {
+  readonly shots: number;
+  readonly hits: number;
+}
+
+export interface FirstRoundResult {
+  readonly score: number;
+  readonly goal: number;
+  readonly medal: RoundMedal | null;
+  readonly jointLifts: 0 | 1;
+  readonly players: readonly [PlayerRoundStats, PlayerRoundStats];
+}
+
+function firstLevelMedal(score: number): RoundMedal | null {
+  // First-level thresholds from the frozen prototype and GDD §3.4.
+  if (score >= 2800) return 'gold';
+  if (score >= 2500) return 'silver';
+  if (score >= goal) return 'bronze';
+  return null;
+}
+
+/** Read an independent result once all pending deliveries have settled. */
+export function getFirstRoundResult(game: Readonly<Game>): FirstRoundResult | undefined {
+  if (game.mode !== 'done') return undefined;
+  const [left, right] = game.hooks;
+  return {
+    score: game.score,
+    goal,
+    medal: firstLevelMedal(game.score),
+    jointLifts: game.paired ? 1 : 0,
+    players: [
+      { shots: left.shots, hits: left.hits },
+      { shots: right.shots, hits: right.hits },
+    ],
+  };
+}
