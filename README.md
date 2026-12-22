@@ -4,7 +4,19 @@
 
 ## 现状
 
-正在按 [ADR 0001](docs/adr/0001-positioning-scope-and-milestones.md) 推进 `v0.1 规则核心`。[规则包](packages/core/src/index.ts) 可在 Node.js 中从首关初始化运行到结算，包含双钩合拉、物件争抢、回收计分和共享道具。浏览器试玩仍使用冻结的原型（`prototype/`）。
+`v0.1 规则核心` 已完成。正在按 [ADR 0001](docs/adr/0001-positioning-scope-and-milestones.md) 进行 `v0.2 选型与首轮试玩`。同屏试玩使用冻结的原型，独立试验页使用固定双人输入测试渲染。
+
+## Phaser 单场景试验
+
+在仓库根目录使用 Node.js 24 构建并预览。
+
+```powershell
+npm ci
+npm run build:trial
+npm run preview:trial -- --host 127.0.0.1 --port 18020 --strictPort
+```
+
+打开 <http://127.0.0.1:18020/>，点击“开始试验”，保持页面在前台直到显示“结算一致”。[试验说明](apps/phaser-trial/README.md) 包含跨设备复测方法、指标口径和记录模板。试玩操作见下方“试玩原型”。
 
 ## 验证规则核心
 
