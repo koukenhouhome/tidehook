@@ -18,6 +18,10 @@ npm run preview:trial -- --host 127.0.0.1 --port 18020 --strictPort
 
 打开 <http://127.0.0.1:18020/>，点击“开始试验”，保持页面在前台直到显示“结算一致”。[试验说明](apps/phaser-trial/README.md) 包含跨设备复测方法、指标口径和记录模板。试玩操作见下方“试玩原型”。
 
+## 游戏设置预览
+
+运行 `npm run settings` 可打开独立设置面板，查看双人键位、声音偏好、全屏与三种界面语言。详细使用方法见[设置预览说明](apps/settings-preview/README.md)。
+
 ## 验证规则核心
 
 在仓库根目录使用 Node.js 24 运行以下命令。

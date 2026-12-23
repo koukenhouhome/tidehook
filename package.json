@@ -25,14 +25,17 @@
     "sync:skills": "node scripts/sync-skills.mjs sync",
     "workspace": "node scripts/workspace.mjs",
     "ruleset": "node scripts/ruleset.mjs",
-    "verify": "npm run check:hooks && npm run check:skills && npm run format:check && npm run lint:workflows && npm run lint && npm run typecheck && npm test && npm run test:core && npm run test:trial && npm run build:trial && npm run check:prototype",
+    "verify": "npm run check:hooks && npm run check:skills && npm run format:check && npm run lint:workflows && npm run lint && npm run typecheck && npm test && npm run test:core && npm run test:trial && npm run build:trial && npm run test:settings && npm run build:settings && npm run check:prototype",
     "lint": "eslint packages apps",
-    "typecheck": "tsc -b && tsc -p apps/phaser-trial",
+    "typecheck": "tsc -b && tsc -p apps/phaser-trial && tsc -p apps/settings-preview",
     "test:core": "vitest run packages/core",
     "trial": "npm run dev --workspace @tidehook/phaser-trial --",
     "build:trial": "npm run build --workspace @tidehook/phaser-trial",
     "preview:trial": "npm run preview --workspace @tidehook/phaser-trial --",
-    "test:trial": "vitest run apps/phaser-trial"
+    "test:trial": "vitest run apps/phaser-trial",
+    "settings": "npm run dev --workspace @tidehook/settings-preview --",
+    "build:settings": "npm run build --workspace @tidehook/settings-preview",
+    "test:settings": "vitest run apps/settings-preview"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
