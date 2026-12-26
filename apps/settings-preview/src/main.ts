@@ -1,5 +1,7 @@
+import panel from './panel.html?raw';
 import { messages } from './messages.ts';
 import {
+  swingSpeeds,
   bindKey,
   defaults,
   readPreferences,
@@ -12,18 +14,20 @@ import {
 } from './preferences.ts';
 import './style.css';
 
-type Category = 'audio' | 'controls' | 'display' | 'language';
-const categories: readonly Category[] = ['audio', 'controls', 'display', 'language'];
-const markers = { audio: '♫', controls: '⌘', display: '⛶', language: '文' };
+document.body.insertAdjacentHTML('beforeend', panel);
+const preview = document.getElementById('preview');
+type Category = 'swing' | 'audio' | 'controls' | 'display' | 'language';
+const categories: readonly Category[] = ['swing', 'audio', 'controls', 'display', 'language'];
+const markers = { swing: '↔', audio: '♫', controls: '⌘', display: '⛶', language: '文' };
 const defaultLanguage = systemLanguage(navigator.languages);
-const dialog = document.querySelector<HTMLDialogElement>('#settings')!;
+export const dialog = document.querySelector<HTMLDialogElement>('#settings')!;
 const confirmation = document.querySelector<HTMLDialogElement>('#confirm')!;
 const open = document.querySelector<HTMLButtonElement>('#open')!;
 const tabs = document.querySelector<HTMLElement>('#categories')!;
 const content = document.querySelector<HTMLElement>('#content')!;
 
-let settings = defaults(defaultLanguage);
-let category: Category = 'audio';
+export let settings = defaults(defaultLanguage);
+let category: Category = preview ? 'audio' : 'swing';
 let pendingKey: Player | undefined;
 let bindingError: 'duplicateKey' | 'unsupportedKey' | undefined;
 let fullscreenError = false;
@@ -53,7 +57,7 @@ function save() {
   updateStorageNote();
 }
 
-function keyLabel(code: string): string {
+export function keyLabel(code: string): string {
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit\d$/.test(code)) return code.slice(5);
   if (code === 'ArrowUp') return '↑';
@@ -66,7 +70,20 @@ function keyLabel(code: string): string {
 function renderPanel() {
   const strings = messages[settings.language];
   const heading = `<h3>${strings[category]}</h3>`;
-  if (category === 'audio') {
+  if (category === 'swing') {
+    const choices = swingSpeeds.map(
+      (speed) => `
+      <label class="language-option">
+        <input type="radio" name="swingSpeed" value="${speed}" ${speed === settings.swingSpeed ? 'checked' : ''}>
+        <span>${speed.toFixed(1)}×</span>
+      </label>`,
+    );
+    content.innerHTML =
+      heading +
+      `<fieldset class="swing-options">
+      <legend>${strings.speed}</legend>${choices.join('')}
+      </fieldset><p class="hint">${strings.speedNote}</p>`;
+  } else if (category === 'audio') {
     const volumes = (['master', 'music', 'effects'] as const).map((key) => {
       const value = settings.audio[key];
       return `<div class="setting-row">
@@ -148,9 +165,14 @@ function updateBindingStatus() {
 function render() {
   const strings = messages[settings.language];
   document.documentElement.lang = settings.language;
-  label('preview-title', strings.preview);
-  label('preview-hint', strings.panelClosed);
-  label('open', strings.open);
+  if (preview) {
+    label('preview-title', strings.preview);
+    label('preview-hint', strings.panelClosed);
+    label('open', strings.open);
+  } else {
+    open.setAttribute('aria-label', strings.title);
+    open.title = strings.title;
+  }
   label('settings-title', strings.title);
   label('done', strings.done);
   label('reset', strings.reset);
@@ -194,7 +216,13 @@ content.addEventListener('input', (event) => {
 content.addEventListener('change', (event) => {
   const input = event.target as HTMLInputElement;
   const toggle = input.dataset.toggle;
-  if (toggle === 'jointCue' || toggle === 'muteInBackground') {
+  if (input.name === 'swingSpeed' && input.checked) {
+    const swingSpeed = swingSpeeds.find((speed) => speed === Number(input.value));
+    if (swingSpeed) {
+      settings = { ...settings, swingSpeed };
+      save();
+    }
+  } else if (toggle === 'jointCue' || toggle === 'muteInBackground') {
     settings = { ...settings, audio: { ...settings.audio, [toggle]: input.checked } };
     save();
   } else if (input.name === 'language' && input.checked) {
@@ -266,14 +294,17 @@ document.addEventListener('fullscreenchange', () => {
   if (category === 'display') renderPanel();
 });
 
-open.addEventListener('click', () => dialog.showModal());
+export function openSettings() {
+  dialog.showModal();
+}
+open.addEventListener('click', openSettings);
 document.getElementById('done')!.addEventListener('click', () => dialog.close());
 document.getElementById('close')!.addEventListener('click', () => dialog.close());
 dialog.addEventListener('close', () => {
   pendingKey = undefined;
   bindingError = undefined;
   renderPanel();
-  open.focus();
+  if (preview) open.focus();
 });
 document.getElementById('reset')!.addEventListener('click', () => {
   pendingKey = undefined;
@@ -290,4 +321,4 @@ confirmation.addEventListener('close', () => {
 });
 
 render();
-dialog.showModal();
+if (preview) openSettings();

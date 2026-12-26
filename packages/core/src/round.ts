@@ -1,4 +1,4 @@
-import { advanceAiming, cast } from './aiming.ts';
+import { advanceAiming, cast, type SwingSpeed } from './aiming.ts';
 import { itemRules, restingLength, type Game, type Hook } from './level.ts';
 
 const launchSpeed = 860;
@@ -145,9 +145,9 @@ function closeRound(game: Game) {
 }
 
 /** Advance one simulation tick in seconds, including aiming. Use 1/60 for the first level. */
-export function step(game: Game, dt: number): void {
+export function step(game: Game, dt: number, speed: SwingSpeed = 1): void {
   if (game.mode === 'done') return;
-  advanceAiming(game, dt);
+  advanceAiming(game, dt, speed);
   if (game.mode === 'ready') return;
 
   moveHooks(game, dt);

@@ -16,6 +16,7 @@ it('uses the first supported system language', () => {
 it('uses the required audio and keyboard defaults', () => {
   expect(defaults('ja')).toEqual({
     language: 'ja',
+    swingSpeed: 1,
     audio: { master: 80, music: 50, effects: 80, jointCue: true, muteInBackground: true },
     keys: { left: 'KeyF', right: 'KeyJ' },
   });
@@ -53,4 +54,15 @@ it('falls back from invalid fields and unknown versions', () => {
     ...defaults('en'),
     audio: { ...defaults('en').audio, music: 12 },
   });
+});
+
+it('restores swing preferences and defaults legacy or invalid records to normal', () => {
+  expect(
+    readPreferences(serializePreferences({ ...defaults('ja'), swingSpeed: 0.8 }), 'en').swingSpeed,
+  ).toBe(0.8);
+  for (const swingSpeed of [undefined, null, 0, 42, '1.2']) {
+    expect(
+      readPreferences(JSON.stringify({ version: 1, swingSpeed, language: 'ja' }), 'en'),
+    ).toEqual(defaults('ja'));
+  }
 });
