@@ -25,9 +25,9 @@
     "sync:skills": "node scripts/sync-skills.mjs sync",
     "workspace": "node scripts/workspace.mjs",
     "ruleset": "node scripts/ruleset.mjs",
-    "verify": "npm run check:hooks && npm run check:skills && npm run format:check && npm run lint:workflows && npm run lint && npm run typecheck && npm test && npm run test:core && npm run test:protocol && npm run test:input && npm run test:trial && npm run build:trial && npm run test:settings && npm run build:settings && npm run check:prototype",
+    "verify": "npm run check:hooks && npm run check:skills && npm run format:check && npm run lint:workflows && npm run lint && npm run typecheck && npm test && npm run test:core && npm run test:protocol && npm run test:server && npm run test:input && npm run test:trial && npm run build:trial && npm run test:settings && npm run build:settings && npm run check:prototype",
     "lint": "eslint packages apps",
-    "typecheck": "tsc -b && tsc -p packages/client-input && tsc -p apps/phaser-trial && tsc -p apps/settings-preview && tsc -p packages/protocol",
+    "typecheck": "tsc -b && tsc -p packages/client-input && tsc -p apps/phaser-trial && tsc -p apps/settings-preview && tsc -p packages/protocol && tsc -p packages/server",
     "test:input": "vitest run packages/client-input",
     "test:core": "vitest run packages/core",
     "trial": "npm run dev --workspace @tidehook/phaser-trial --",
@@ -37,7 +37,8 @@
     "settings": "npm run dev --workspace @tidehook/settings-preview --",
     "build:settings": "npm run build --workspace @tidehook/settings-preview",
     "test:settings": "vitest run apps/settings-preview",
-    "test:protocol": "vitest run packages/protocol"
+    "test:protocol": "vitest run packages/protocol",
+    "test:server": "vitest run packages/server"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
