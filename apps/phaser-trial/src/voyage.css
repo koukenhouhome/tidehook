@@ -230,3 +230,53 @@ body {
     display: none;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  #open span {
+    display: inline-block;
+    transition: transform 0.4s;
+  }
+  #open:is(:hover, :focus-visible) span {
+    transform: rotate(60deg);
+  }
+  #action {
+    position: relative;
+    overflow: hidden;
+  }
+  #action::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(110deg, transparent 34%, #fff8 50%, transparent 66%);
+    animation: brass-sheen 4s ease-in-out infinite;
+    pointer-events: none;
+  }
+  #medals li {
+    animation: award 0.45s ease-out both;
+  }
+  body:is(.inactive, :has(dialog[open])) #medals li {
+    animation-play-state: paused;
+  }
+  body:is(.inactive, :has(dialog[open])) #action::after {
+    animation-play-state: paused;
+  }
+}
+@keyframes brass-sheen {
+  0%,
+  70% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+@keyframes award {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

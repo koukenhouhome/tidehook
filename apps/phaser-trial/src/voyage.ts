@@ -1,3 +1,4 @@
+import { drawSea, drawRig, drawTreasure } from './motion.ts';
 import { dialog, settings, keyLabel, openSettings } from '../../settings-preview/src/main.ts';
 import { voyageTextures } from './art.ts';
 import { createLocalInput } from '@tidehook/client-input';
@@ -212,6 +213,7 @@ function suspend() {
   const blocked = document.hidden || !document.hasFocus();
   input.setBlocked('blur', blocked);
   if (blocked) confirmRequested = false;
+  document.body.classList.toggle('inactive', blocked);
   clock.suspend();
 }
 document.addEventListener('visibilitychange', suspend);
@@ -242,17 +244,13 @@ function text(value: string, x: number, y: number, color: string, size: number) 
   context.fillText(value, x, y);
 }
 
-function sprite(key: string, x: number, y: number, size: number, angle = 0) {
-  const image = textures.get(key)!;
-  context.save();
-  context.translate(x, y);
-  context.rotate(angle);
-  context.drawImage(image, -size / 2, -size / 2, size, size);
-  context.restore();
-}
+const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
 function draw() {
+  const reduced = motionPreference.matches;
+  const time = clock.elapsedMs / 1000;
   context.clearRect(0, 0, canvas.width, canvas.height);
   const { game } = voyage;
+  if (!reduced) drawSea(context, time, textures.get('bubble')!);
   const heart = game.joint && game.items[game.joint.id];
   const progress = game.joint ? Math.min(1, (game.t - game.joint.start) / 1.35) : 0;
   const lift = heart && {
@@ -279,10 +277,7 @@ function draw() {
       if (drilling)
         disc(hook.x + Math.sin(hook.a) * hit.dist, 142 + Math.cos(hook.a) * hit.dist, 6, '#ffe093');
     }
-    line(hook.x, 142, x, y, '#072638', 7);
-    line(hook.x, 142, x, y, color, 3);
-    sprite('winch' + seat, hook.x, 142, 156);
-    sprite('hook' + seat, x, y, 46, -hook.a);
+    drawRig(context, textures, seat, hook, x, y, time, reduced);
     const key = keyLabel(seat ? settings.keys.right : settings.keys.left);
     context.fillStyle = '#062133eb';
     context.beginPath();
@@ -300,12 +295,19 @@ function draw() {
     } else if (item.state === 'pair' && lift) {
       ({ x, y } = lift);
     }
-    const active = item.state === 'wait' || item.state === 'pair';
-    if (active) disc(x, y, item.r + 5, '#ffda73');
-    sprite(item.k, x, y, item.r * (item.k === 'heart' ? 2.7 : 2.48));
+    drawTreasure(
+      context,
+      textures.get(item.k)!,
+      item,
+      x,
+      y,
+      time,
+      reduced,
+      carrier && game.hooks.indexOf(carrier),
+    );
     if (carrier && item.state === 'wait') {
-      disc(x, y, 24, '#301c34eb');
-      text(Math.max(0, carrier.hold - game.t).toFixed(1), x, y, '#ffefb8', 24);
+      disc(x, y + 19, 20, '#301c34eb');
+      text(Math.max(0, carrier.hold - game.t).toFixed(1), x, y + 19, '#ffefb8', 21);
     }
   }
 }

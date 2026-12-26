@@ -548,3 +548,24 @@ fieldset {
     gap: 0;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .settings[open] .winch rect[fill='url(#cable)'] {
+    animation: wind-cable 2s ease-in-out infinite alternate;
+  }
+  .switch-row input::before {
+    transition: transform 0.18s ease-out;
+  }
+  .switch-row input:checked::before {
+    margin-left: 0;
+    transform: translateX(22px);
+  }
+}
+@keyframes wind-cable {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(3px);
+  }
+}
