@@ -38,9 +38,16 @@ function bank(game: Game, hook: Hook, paired = false) {
       game.fast = game.t + 10;
       hook.flash = '快卷 10s';
       break;
+    case 'ring':
+      game.ring = true;
+      break;
+    case 'drill':
+      game.drill = true;
+      break;
     case 'heart':
       if (paired) {
         game.paired = true;
+        if (game.jointLifts !== undefined) game.jointLifts++;
         notify(game, '双钩合拉成功！  +560');
       }
       break;
@@ -72,7 +79,8 @@ function resolveContact(game: Game, { hook, dist, id }: Contact) {
   } else if (item.k === 'heart') {
     hook.s = 'wait';
     item.state = 'wait';
-    hook.hold = game.t + 3;
+    hook.hold = game.t + (game.ring ? 5 : 3);
+    delete game.ring;
     notify(game, '矿心已锁定，另一钩快来！');
   } else {
     hook.s = 'back';
@@ -108,7 +116,20 @@ function moveHooks(game: Game, dt: number) {
 
   // Stable sorting preserves player order on an exact tie.
   contacts.sort((a, b) => a.fraction - b.fraction);
-  for (const contact of contacts) resolveContact(game, contact);
+  let brokenRock = -1;
+  for (const contact of contacts) {
+    const item = game.items[contact.id];
+    if (contact.id === brokenRock && brokenRock !== -1) continue;
+    if (game.drill && item?.k === 'rock' && item.state === 'free') {
+      delete game.drill;
+      item.state = 'gone';
+      brokenRock = item.id;
+      // Resume the same shot on the next fixed tick, from the point of impact.
+      contact.hook.d = contact.dist;
+      continue;
+    }
+    resolveContact(game, contact);
+  }
 }
 
 function closeRound(game: Game) {

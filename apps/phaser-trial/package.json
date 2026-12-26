@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@tidehook/client-input": "0.0.0",
     "@tidehook/core": "0.0.0",
     "phaser": "4.3.0"
   },

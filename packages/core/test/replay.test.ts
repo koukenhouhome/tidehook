@@ -16,7 +16,7 @@ it('initializes a fresh round by level ID or exact layout version', () => {
   expect(game).toStrictEqual(init());
   game.items[0]!.state = 'gone';
   expect(initLevel(1, 1)).toStrictEqual(init());
-  expect(() => initLevel(2)).toThrow(/Unknown level ID/);
+  expect(() => initLevel(11)).toThrow(/Unknown level ID/);
   expect(() => initLevel(1, 2)).toThrow(/Unsupported layout version/);
 });
 
@@ -37,7 +37,7 @@ it('replays the exact layout from V2 JSON with the same frames as V1', () => {
 });
 
 it.each([
-  [{ levelId: 2 }, /Unknown level ID/],
+  [{ levelId: 11 }, /Unknown level ID/],
   [{ levelId: '1' }, /Invalid level ID/],
   [{ levelVersion: 2 }, /Unsupported layout version/],
   [{ levelVersion: undefined }, /Invalid layout version/],

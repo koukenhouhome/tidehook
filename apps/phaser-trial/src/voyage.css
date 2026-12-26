@@ -1,0 +1,86 @@
+:root {
+  color-scheme: dark;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  background: #081f30;
+  color: #e7f6fa;
+}
+body {
+  margin: 0;
+}
+main {
+  width: min(94vw, 1040px);
+  margin: 0 auto;
+  padding: 1rem 0;
+}
+header,
+nav,
+.status {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+header,
+.status {
+  justify-content: space-between;
+}
+h1 {
+  font-size: clamp(1.25rem, 3vw, 1.8rem);
+  margin: 0;
+}
+button,
+select {
+  border: 1px solid #5594a9;
+  border-radius: 0.45rem;
+  background: #123b51;
+  color: #e7f6fa;
+  padding: 0.45rem 0.75rem;
+  font: inherit;
+  min-height: 44px;
+}
+button {
+  cursor: pointer;
+}
+button[aria-pressed='true'],
+#confirm {
+  background: #89e6d1;
+  color: #092737;
+}
+button:focus-visible,
+select:focus-visible {
+  outline: 3px solid #ffd37c;
+  outline-offset: 3px;
+}
+.status {
+  min-height: 2.5rem;
+}
+canvas {
+  width: 100%;
+  display: block;
+  border: 1px solid #44798e;
+  box-sizing: border-box;
+  border-radius: 0.75rem;
+  background: #164159 url('./lagoon.svg') center / cover no-repeat;
+  touch-action: none;
+}
+p {
+  margin: 0.35rem 0;
+}
+#controls {
+  color: #bbd4e1;
+}
+ol {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0;
+  gap: 0.4rem 0.9rem;
+  list-style: none;
+  color: #ffdb90;
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  main {
+    width: min(94vw, 115vh);
+  }
+}
