@@ -1,4 +1,3 @@
-// Preserve the prototype's state keys and item order for frame-by-frame comparisons.
 export const itemRules = {
   ore: { radius: 25, points: 80, speed: 360 },
   gold: { radius: 36, points: 160, speed: 210 },
@@ -11,9 +10,53 @@ export const itemRules = {
 } as const;
 
 export const restingLength = 46;
-export const goal = 2200;
-
 type ItemKind = keyof typeof itemRules;
+
+interface LevelDefinition {
+  readonly id: number;
+  readonly version: number;
+  readonly duration: number;
+  readonly medals: Readonly<Record<'bronze' | 'silver' | 'gold', number>>;
+  readonly items: readonly (readonly [kind: ItemKind, x: number, y: number])[];
+}
+
+// Preserve item order for frame comparisons with the frozen prototype.
+export const firstLevel = {
+  id: 1,
+  version: 1,
+  duration: 60,
+  medals: { bronze: 2200, silver: 2500, gold: 2800 },
+  items: [
+    ['heart', 640, 521],
+    ['boost', 640, 293],
+    ['ore', 182, 263],
+    ['ore', 352, 276],
+    ['lens', 269, 337],
+    ['rock', 118, 396],
+    ['gem', 71, 510],
+    ['gold', 438, 432],
+    ['ore', 219, 485],
+    ['gold', 117, 621],
+    ['rock', 349, 550],
+    ['gem', 512, 607],
+    ['ore', 268, 620],
+    ['gem', 556, 308],
+    ['ore', 1098, 263],
+    ['ore', 928, 276],
+    ['clock', 1011, 337],
+    ['rock', 1162, 396],
+    ['gem', 1209, 510],
+    ['gold', 842, 432],
+    ['ore', 1061, 485],
+    ['gold', 1163, 621],
+    ['rock', 931, 550],
+    ['gem', 768, 607],
+    ['ore', 1012, 620],
+    ['gem', 724, 308],
+  ],
+} as const satisfies LevelDefinition;
+
+export const goal = firstLevel.medals.bronze;
 
 export interface Item {
   id: number;
@@ -69,35 +112,9 @@ function hook(x: number, p: number): Hook {
   };
 }
 
-function firstLevel(): Item[] {
-  const items: Item[] = [];
-  function add(k: ItemKind, x: number, y: number) {
-    items.push({ id: items.length, k, x, y, r: itemRules[k].radius, state: 'free' });
-  }
-
-  add('heart', 640, 521);
-  add('boost', 640, 293);
-  for (const right of [false, true]) {
-    const side = (k: ItemKind, x: number, y: number) => add(k, right ? 1280 - x : x, y);
-    side('ore', 182, 263);
-    side('ore', 352, 276);
-    side(right ? 'clock' : 'lens', 269, 337);
-    side('rock', 118, 396);
-    side('gem', 71, 510);
-    side('gold', 438, 432);
-    side('ore', 219, 485);
-    side('gold', 117, 621);
-    side('rock', 349, 550);
-    side('gem', 512, 607);
-    side('ore', 268, 620);
-    side('gem', 556, 308);
-  }
-  return items;
-}
-
 export function init(): Game {
   return {
-    time: 60,
+    time: firstLevel.duration,
     t: 0,
     score: 0,
     guide: false,
@@ -106,7 +123,14 @@ export function init(): Game {
     mode: 'ready',
     notice: '',
     until: 0,
-    items: firstLevel(),
+    items: firstLevel.items.map(([k, x, y], id) => ({
+      id,
+      k,
+      x,
+      y,
+      r: itemRules[k].radius,
+      state: 'free',
+    })),
     hooks: [hook(320, 0), hook(960, Math.PI + 0.57)],
   };
 }
