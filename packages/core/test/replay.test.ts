@@ -1,8 +1,54 @@
 import assert from 'node:assert/strict';
 import { expect, it } from 'vitest';
-import { playReplay, type Game, type ReplayV1 } from '@tidehook/core';
+import {
+  init,
+  initLevel,
+  playReplay,
+  type Game,
+  type ReplayV1,
+  type ReplayV2,
+} from '@tidehook/core';
 
 const empty: ReplayV1 = { version: 1, readyFrames: 0, inputs: [] };
+
+it('initializes a fresh round by level ID or exact layout version', () => {
+  const game = initLevel(1);
+  expect(game).toStrictEqual(init());
+  game.items[0]!.state = 'gone';
+  expect(initLevel(1, 1)).toStrictEqual(init());
+  expect(() => initLevel(2)).toThrow(/Unknown level ID/);
+  expect(() => initLevel(1, 2)).toThrow(/Unsupported layout version/);
+});
+
+it('replays the exact layout from V2 JSON with the same frames as V1', () => {
+  const legacy: ReplayV1 = { ...empty, readyFrames: 22, inputs: [{ frame: 0, player: 0 }] };
+  const recorded: ReplayV2 = { ...legacy, version: 2, levelId: 1, levelVersion: 1 };
+  const replay: ReplayV2 = JSON.parse(JSON.stringify(recorded));
+  const frames: Readonly<Game>[] = [];
+  const first = playReplay(replay, (game) => frames.push(structuredClone(game)));
+  const compare = (game: Readonly<Game>, frame: number) => {
+    assert.deepStrictEqual(game, frames[frame + legacy.readyFrames], 'frame ' + frame);
+  };
+
+  expect(playReplay(replay, compare)).toStrictEqual(first);
+  expect(playReplay(legacy, compare)).toStrictEqual(first);
+  expect(first.score).toBe(260);
+  expect(replay).toStrictEqual(recorded);
+});
+
+it.each([
+  [{ levelId: 2 }, /Unknown level ID/],
+  [{ levelId: '1' }, /Invalid level ID/],
+  [{ levelVersion: 2 }, /Unsupported layout version/],
+  [{ levelVersion: undefined }, /Invalid layout version/],
+] as const)('rejects an invalid V2 layout before any ticks: %j', (patch, message) => {
+  const data = JSON.parse(
+    JSON.stringify({ ...empty, version: 2, levelId: 1, levelVersion: 1, ...patch }),
+  );
+  let ticks = 0;
+  expect(() => playReplay(data, () => ticks++)).toThrow(message);
+  expect(ticks).toBe(0);
+});
 
 it('finishes without input after 3,600 playable ticks', () => {
   let frames = 0;
@@ -58,7 +104,7 @@ it('does not reopen a settled round for later inputs', () => {
 });
 
 it.each([
-  [{ version: 2 }, /version/],
+  [{ version: 3 }, /version/],
   [{ readyFrames: -1 }, /readyFrames/],
   [{ readyFrames: 1.5 }, /readyFrames/],
   [{ inputs: null }, /inputs/],

@@ -58,6 +58,9 @@ export const firstLevel = {
 
 export const goal = firstLevel.medals.bronze;
 
+// Keep each supported layout here, newest version first for each level ID.
+const levels: readonly LevelDefinition[] = [firstLevel];
+
 export interface Item {
   id: number;
   k: ItemKind;
@@ -112,9 +115,28 @@ function hook(x: number, p: number): Hook {
   };
 }
 
+/** Start the original first-level layout used by ReplayV1. */
 export function init(): Game {
+  return createGame(firstLevel);
+}
+
+/** Start a registered level, optionally selecting an exact layout version. */
+export function initLevel(levelId: number, levelVersion?: number): Game {
+  const level = levels.find(
+    (candidate) =>
+      candidate.id === levelId &&
+      (levelVersion === undefined || candidate.version === levelVersion),
+  );
+  if (level) return createGame(level);
+  if (!levels.some((candidate) => candidate.id === levelId)) {
+    throw new RangeError(`Unknown level ID: ${levelId}`);
+  }
+  throw new RangeError(`Unsupported layout version ${levelVersion} for level ${levelId}`);
+}
+
+function createGame(level: LevelDefinition): Game {
   return {
-    time: firstLevel.duration,
+    time: level.duration,
     t: 0,
     score: 0,
     guide: false,
@@ -123,7 +145,7 @@ export function init(): Game {
     mode: 'ready',
     notice: '',
     until: 0,
-    items: firstLevel.items.map(([k, x, y], id) => ({
+    items: level.items.map(([k, x, y], id) => ({
       id,
       k,
       x,
