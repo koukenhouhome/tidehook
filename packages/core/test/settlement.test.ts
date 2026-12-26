@@ -5,7 +5,7 @@ import type { Game, Item } from '@tidehook/core';
 import prototype from '../../../prototype/game.js';
 
 // GDD §3.3. Keep these values independent of both implementations' scoring tables.
-const points = {
+const firstLevelPoints = {
   ore: 80,
   gold: 160,
   gem: 200,
@@ -14,7 +14,8 @@ const points = {
   clock: 0,
   lens: 0,
   boost: 0,
-} satisfies Record<Item['k'], number>;
+};
+const points: Record<Item['k'], number> = { ...firstLevelPoints, ring: 0, drill: 0 };
 
 function ledger(items: Item[], covered = new Set<string>()) {
   const previous = items.map(({ k, state }) => ({ k, state }));
@@ -81,7 +82,10 @@ for (const [name, rules] of [
           assert.deepStrictEqual(game, final, where);
         }
       }
-      assert.deepStrictEqual(covered, new Set([...Object.keys(points), 'joint', 'simultaneous']));
+      assert.deepStrictEqual(
+        covered,
+        new Set([...Object.keys(firstLevelPoints), 'joint', 'simultaneous']),
+      );
     },
     30_000,
   );

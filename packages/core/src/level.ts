@@ -1,3 +1,5 @@
+import { voyageLevels } from './voyage-levels.ts';
+
 export const itemRules = {
   ore: { radius: 25, points: 80, speed: 360 },
   gold: { radius: 36, points: 160, speed: 210 },
@@ -7,12 +9,14 @@ export const itemRules = {
   clock: { radius: 24, points: 0, speed: 420 },
   lens: { radius: 24, points: 0, speed: 420 },
   boost: { radius: 24, points: 0, speed: 420 },
+  ring: { radius: 24, points: 0, speed: 420 },
+  drill: { radius: 24, points: 0, speed: 420 },
 } as const;
 
 export const restingLength = 46;
 type ItemKind = keyof typeof itemRules;
 
-interface LevelDefinition {
+export interface LevelDefinition {
   readonly id: number;
   readonly version: number;
   readonly duration: number;
@@ -59,7 +63,7 @@ export const firstLevel = {
 export const goal = firstLevel.medals.bronze;
 
 // Keep each supported layout here, newest version first for each level ID.
-const levels: readonly LevelDefinition[] = [firstLevel];
+const levels: readonly LevelDefinition[] = [firstLevel, ...voyageLevels];
 
 export interface Item {
   id: number;
@@ -91,6 +95,9 @@ export interface Game {
   guide: boolean;
   fast: number;
   paired: boolean;
+  jointLifts?: number;
+  ring?: true;
+  drill?: true;
   joint?: { start: number; id: number };
   mode: 'ready' | 'play' | 'closing' | 'done';
   notice: string;
@@ -122,12 +129,21 @@ export function init(): Game {
 
 /** Start a registered level, optionally selecting an exact layout version. */
 export function initLevel(levelId: number, levelVersion?: number): Game {
+  return createGame(resolveLevel(levelId, levelVersion));
+}
+
+export function getLevelInfo(levelId: number, levelVersion?: number) {
+  const { id, version, duration, medals } = resolveLevel(levelId, levelVersion);
+  return { id, version, duration, medals: { ...medals } };
+}
+
+function resolveLevel(levelId: number, levelVersion?: number): LevelDefinition {
   const level = levels.find(
     (candidate) =>
       candidate.id === levelId &&
       (levelVersion === undefined || candidate.version === levelVersion),
   );
-  if (level) return createGame(level);
+  if (level) return level;
   if (!levels.some((candidate) => candidate.id === levelId)) {
     throw new RangeError(`Unknown level ID: ${levelId}`);
   }
@@ -142,6 +158,7 @@ function createGame(level: LevelDefinition): Game {
     guide: false,
     fast: 0,
     paired: false,
+    ...(level.id === 1 ? {} : { jointLifts: 0 }),
     mode: 'ready',
     notice: '',
     until: 0,

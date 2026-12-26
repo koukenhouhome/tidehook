@@ -30,7 +30,7 @@ export function fire(game: Game, player: 0 | 1): boolean {
 }
 
 /** Predict the first contact from the pivot. An id of -1 means the boundary wins. */
-export function cast(game: Game, hook: Hook): { id: number; dist: number } {
+export function cast(game: Game, hook: Hook, ignoredId = -1): { id: number; dist: number } {
   const dx = Math.sin(hook.a);
   const dy = Math.cos(hook.a);
   const wallX = dx < 0 ? 12 : 1268;
@@ -39,7 +39,7 @@ export function cast(game: Game, hook: Hook): { id: number; dist: number } {
   let id = -1;
 
   for (const item of game.items) {
-    if (item.state !== 'free' && item.state !== 'wait') continue;
+    if (item.id === ignoredId || (item.state !== 'free' && item.state !== 'wait')) continue;
     // Project the center onto the ray and its perpendicular. Expand the circle
     // by the hook radius so the entry point is where the two edges touch.
     const x = item.x - hook.x;

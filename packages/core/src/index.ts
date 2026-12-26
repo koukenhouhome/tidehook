@@ -1,4 +1,4 @@
-export { goal, init, initLevel, type Game, type Hook, type Item } from './level.ts';
+export { goal, init, initLevel, getLevelInfo, type Game, type Hook, type Item } from './level.ts';
 export { advanceAiming, angle, cast, fire } from './aiming.ts';
 export { step } from './round.ts';
 export { playReplay, type Replay, type ReplayV1, type ReplayV2 } from './replay.ts';
@@ -9,5 +9,6 @@ export {
   type RoundMedal,
   type PlayerRoundStats,
 } from './round-result.ts';
+export { createLocalVoyage, type VoyageResult } from './local-voyage.ts';
 export { createLocalReplayRecorder } from './local-replay-recorder.ts';
 export { createFixedStepClock, LOCAL_TICK_RATE } from './fixed-step-clock.ts';
