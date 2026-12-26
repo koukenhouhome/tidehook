@@ -2,8 +2,9 @@ import type { Scene } from 'phaser';
 
 type Brush = CanvasRenderingContext2D;
 
-// Draw each texture once. Phaser positions the sprites during the trial.
-function texture(scene: Scene, key: string, size: number, draw: (c: Brush) => void) {
+// Cache the same original paintings for the benchmark and the playable voyage.
+type TextureSink = (key: string, canvas: HTMLCanvasElement) => void;
+function texture(add: TextureSink, key: string, size: number, draw: (c: Brush) => void) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size * 2;
   const c = canvas.getContext('2d')!;
@@ -11,7 +12,7 @@ function texture(scene: Scene, key: string, size: number, draw: (c: Brush) => vo
   c.translate(size / 2, size / 2);
   c.lineJoin = c.lineCap = 'round';
   draw(c);
-  scene.textures.addCanvas(key, canvas);
+  add(key, canvas);
 }
 
 function paint(c: Brush, d: string, fill: string, border?: string, width = 2) {
@@ -96,17 +97,46 @@ const teal = '#57ffe1';
 const amber = '#ff9956';
 
 export function createArt(scene: Scene) {
-  texture(scene, 'ore', 80, (c) =>
-    mineral(c, '#ffcc95', '#ffa36a', '#e2804a', '#bc5034', '#7e342d'),
+  paintTextures((key, canvas) => scene.textures.addCanvas(key, canvas));
+}
+
+export function voyageTextures() {
+  const textures = new Map<string, HTMLCanvasElement>();
+  paintTextures((key, canvas) => textures.set(key, canvas));
+  texture(
+    (key, canvas) => textures.set(key, canvas),
+    'ring',
+    64,
+    (c) => {
+      token(c, '#922c62');
+      for (const x of [-7, 7]) disc(c, x, -2, 9, 'transparent', cream, 4);
+      glint(c, 11, -13);
+    },
   );
-  texture(scene, 'gold', 80, (c) => {
+  texture(
+    (key, canvas) => textures.set(key, canvas),
+    'drill',
+    64,
+    (c) => {
+      token(c, '#374886');
+      paint(c, 'M-12 11L-4 -11 10 3Z', '#b6f4ff', ink, 2);
+      paint(c, 'M-7 -10L1 -17 16 -2 9 5Z', brass, ink, 2);
+      paint(c, 'M-8 2L2 5 M-5 -4L7 0', 'transparent', '#396980', 2);
+    },
+  );
+  return textures;
+}
+
+function paintTextures(add: TextureSink) {
+  texture(add, 'ore', 80, (c) => mineral(c, '#ffcc95', '#ffa36a', '#e2804a', '#bc5034', '#7e342d'));
+  texture(add, 'gold', 80, (c) => {
     mineral(c, '#fff7ab', '#ffe259', '#ffb31d', '#ed8213', '#b34a16');
     glint(c, 16, -19);
   });
-  texture(scene, 'rock', 80, (c) =>
+  texture(add, 'rock', 80, (c) =>
     mineral(c, '#98aaba', '#667b95', '#435370', '#35415c', '#202b47'),
   );
-  texture(scene, 'gem', 64, (c) => {
+  texture(add, 'gem', 64, (c) => {
     paint(c, 'M-25-6L-14-20H14L25-6 0 22Z', '#069ae8', ink, 4);
     paint(c, 'M-25-6L-14-20 -9-6 0 22Z', '#82efff');
     paint(c, 'M-9-6H9L0 22Z', '#21dfff');
@@ -114,7 +144,7 @@ export function createArt(scene: Scene) {
     paint(c, 'M14-20L25-6H-9Z', '#59f2fd');
     glint(c, -11, -13);
   });
-  texture(scene, 'heart', 144, (c) => {
+  texture(add, 'heart', 144, (c) => {
     c.shadowColor = '#ff405e';
     c.shadowBlur = 38;
     paint(
@@ -137,17 +167,17 @@ export function createArt(scene: Scene) {
     }
     glint(c, -33, -34);
   });
-  texture(scene, 'boost', 64, (c) => {
+  texture(add, 'boost', 64, (c) => {
     token(c, '#c74a31');
     paint(c, 'M1-19L-12 1H-3L-6 16 12-6H3L9-19Z', '#fff99c', '#8d2f30');
   });
-  texture(scene, 'lens', 64, (c) => {
+  texture(add, 'lens', 64, (c) => {
     token(c, '#087e8b');
     paint(c, 'M1 1L12 12', '#fff', cream, 5);
     disc(c, -4, -6, 10, '#91f8ea', cream, 3);
     disc(c, -7, -9, 3, '#fff');
   });
-  texture(scene, 'clock', 64, (c) => {
+  texture(add, 'clock', 64, (c) => {
     token(c, '#456297');
     disc(c, 0, -2, 15, cream);
     paint(c, 'M0-13V-2L8 3', 'transparent', ink, 4);
@@ -156,15 +186,15 @@ export function createArt(scene: Scene) {
     [0, teal, '#0498a3'],
     [1, amber, '#c45135'],
   ] as const) {
-    texture(scene, 'winch' + id, 160, (c) => winch(c, color, dark));
-    texture(scene, 'hook' + id, 56, (c) => {
+    texture(add, 'winch' + id, 160, (c) => winch(c, color, dark));
+    texture(add, 'hook' + id, 56, (c) => {
       paint(c, 'M-6-23H6V-9H-6Z', brass, ink, 3);
       paint(c, 'M0-11L-16 2 -15 14 -5 19 -9 6 0-1 9 6 5 19 15 14 16 2Z', color, ink, 3);
       disc(c, 0, -9, 7, cream, ink, 3);
       disc(c, 0, -9, 3, dark);
     });
   }
-  texture(scene, 'bubble', 24, (c) => {
+  texture(add, 'bubble', 24, (c) => {
     disc(c, 0, 0, 8, '#c5ffff1a', '#bcffffa0', 1);
     disc(c, -3, -4, 2, '#fff');
   });

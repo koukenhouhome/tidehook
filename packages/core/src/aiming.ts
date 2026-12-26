@@ -1,5 +1,6 @@
 import type { Game, Hook } from './level.ts';
 
+export type SwingSpeed = 0.8 | 1 | 1.2;
 const swingPeriod = 3.6;
 const maxAngle = (68 * Math.PI) / 180;
 const pivotY = 142;
@@ -10,12 +11,12 @@ export function angle(phase: number): number {
 }
 
 /** Advance elapsed time and aiming only. The round countdown is separate. */
-export function advanceAiming(game: Game, dt: number): void {
+export function advanceAiming(game: Game, dt: number, speed: SwingSpeed = 1): void {
   if (game.mode === 'done') return;
   game.t += dt;
   for (const hook of game.hooks) {
     if (hook.s !== 'aim') continue;
-    hook.p += (dt * 2 * Math.PI) / swingPeriod;
+    hook.p += ((dt * 2 * Math.PI) / swingPeriod) * speed;
     hook.a = angle(hook.p);
   }
 }

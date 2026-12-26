@@ -1,3 +1,4 @@
+import type { SwingSpeed } from './aiming.ts';
 import { getLevelInfo, initLevel } from './level.ts';
 import { stepLocalRound, type LocalRoundAction } from './local-round.ts';
 import type { RoundMedal } from './round-result.ts';
@@ -10,7 +11,9 @@ export interface VoyageResult {
   readonly jointLifts: number;
 }
 
-export function createLocalVoyage(lastLevel: 3 | 10 = 3) {
+export function createLocalVoyage(lastLevel: 3 | 10 = 3, initialSpeed: SwingSpeed = 1) {
+  let speed = initialSpeed;
+  let nextSpeed = initialSpeed;
   let levelId = 1;
   let level = getLevelInfo(levelId);
   let game = initLevel(levelId);
@@ -34,6 +37,13 @@ export function createLocalVoyage(lastLevel: 3 | 10 = 3) {
   }
 
   return {
+    get swingSpeed() {
+      return speed;
+    },
+    setSwingSpeed(value: SwingSpeed) {
+      nextSpeed = value;
+      if (game.mode === 'ready') speed = value;
+    },
     get game() {
       return game;
     },
@@ -64,9 +74,10 @@ export function createLocalVoyage(lastLevel: 3 | 10 = 3) {
         }
         level = getLevelInfo(levelId);
         game = initLevel(levelId);
+        speed = nextSpeed;
         return;
       }
-      game = stepLocalRound(game, actions);
+      game = stepLocalRound(game, actions, speed);
     },
   };
 }

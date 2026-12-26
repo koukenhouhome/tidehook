@@ -144,3 +144,45 @@ it('uses one drill charge to break a rock without banking it, then catches the n
   tickUntil(game, () => second.state === 'gone');
   expect(game.score).toBe(10);
 });
+
+it.each([
+  [0.8, 270],
+  [1, 216],
+  [1.2, 180],
+] as const)('previews a complete swing at %sx in %i ticks', (speed, ticks) => {
+  const voyage = createLocalVoyage();
+  voyage.setSwingSpeed(speed);
+  const phases = voyage.game.hooks.map((h) => h.p);
+  for (let i = 0; i < ticks; i++) voyage.advance();
+  for (const [index, hook] of voyage.game.hooks.entries())
+    expect(hook.p - phases[index]!).toBeCloseTo(2 * Math.PI, 10);
+});
+
+it('locks the multiplier until retry and preserves real time and retrieval', () => {
+  const slow = createLocalVoyage(3, 0.8);
+  const normal = createLocalVoyage();
+  const commands = [{ type: 'start' }, { type: 'fire', player: 0 }] as const;
+  slow.advance(commands);
+  normal.advance(commands);
+  slow.setSwingSpeed(1.2);
+  expect(slow.swingSpeed).toBe(0.8);
+  for (let i = 0; i < 3600; i++) {
+    if (normal.game.hooks[0].s !== 'aim') expect(slow.game.hooks[0]).toEqual(normal.game.hooks[0]);
+    slow.advance();
+    normal.advance();
+  }
+  expect(slow.result).toEqual(normal.result);
+  expect(slow.game.time).toBe(0);
+  slow.advance([{ type: 'start' }]);
+  expect(slow.swingSpeed).toBe(1.2);
+  expect(slow.game.mode).toBe('ready');
+});
+it('applies pending speed on the next level', () => {
+  const voyage = createLocalVoyage();
+  voyage.game.mode = 'done';
+  voyage.game.score = voyage.goal;
+  voyage.setSwingSpeed(0.8);
+  voyage.advance([{ type: 'start' }]);
+  expect(voyage.levelId).toBe(2);
+  expect(voyage.swingSpeed).toBe(0.8);
+});
