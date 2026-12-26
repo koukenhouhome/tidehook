@@ -55,20 +55,16 @@
 
 ### 里程碑
 
-里程碑（milestone，GitHub 上把一组 Issue 归到同一个发布目标下的功能）按阶段划分，不按时间：范围由完成条件决定，到期日只作检查范围的时间盒，不是截止日期。完成条件和时间盒写在 ADR 0001 第 5 条。
+按 [ADR 0006](adr/0006-line-first.md) 的完成条件依次推进。
 
-| 里程碑                | 含义                                                               |
-| --------------------- | ------------------------------------------------------------------ |
-| `v0.1 规则核心`       | TypeScript 规则核心，原型的检查都有对应测试，差分测试和回放一致    |
-| `v0.2 选型与首轮试玩` | 选定游戏框架，原型完成首轮试玩，做出可玩的同屏双人首关             |
-| `v0.3 双人公网房`     | 两台设备在不同的真实网络下完整对局，断线重连，延迟下的判定记录在案 |
-| `v0.4 完整航程`       | 三关、新道具、过场、奖章，简体中文和日文齐全，新玩家试玩           |
-| `v1.0 Web 首测`       | 真机稳定，测试版部署到公网，记录加入成功率和复玩率                 |
+LINE 01 · 日本版接入验证 → LINE 02 · 好友双人房 → LINE 03 · 双人航程体验 → LINE 04 · 日本区首测与发布准备。
+
+建单前先查全部历史和在办任务。聊天邀请归 LINE 02，复用 #60（永久链接邀请与手输房间码）。原型首轮试玩继续跟踪 #26（五对真人首关试玩），保留原里程碑。
 
 - **产品类 Issue 必须有里程碑**：`/issue` 创建时用 `--milestone` 设置，并写明对应哪一条完成条件；拿不准时问用户。
 - **流程类 Issue 不设里程碑**：改流程、技能、钩子、仓库工具的维护，它们不是某个阶段的内容。
 - **PR 不单独设里程碑**：PR 通过 `Closes #编号` 关联 Issue，里程碑跟着 Issue 走。
-- **开始处理时检查**：`/start` 会写出 Issue 的里程碑；不在当前最早的未完成里程碑里时，提醒用户确认是否先做。`v0.1` 和 `v0.2` 可以并行（ADR 0001 第 4 条）。
+- **开始处理时检查**：`/start` 会写出 Issue 的里程碑；不在当前最早的未完成里程碑里时，提醒用户确认是否先做。旧阶段不参与 LINE 顺序判断。
 - **关闭里程碑由用户决定**：`/done` 发现里程碑里的 Issue 全部关闭时只提示，不自行关闭。
 
 ### 标签
@@ -255,7 +251,7 @@ Claude Code 是主力。Codex 应用只在用户亲自打开时工作，可以�
 | Git 钩子                  | 拒绝在 `main` 上提交、拒绝推送到 `main`（纯 sh）                                          | 同上，另加：作者和提交者必须是 `koukenhouhome` 的 noreply 地址、暂存内容里不能有真实邮箱（`pre-commit`）；推送前核对 `gh` 账号（`pre-push`）。新增的检查在 `scripts/git-hooks.mjs` 里用 Node 实现，找不到 Node 时拒绝 | 公开仓库不放真实邮箱，本机的 Git 和 `gh` 同时有另一个账号（ADR 0002、ADR 0003 第 4 条） |
 | Claude 钩子               | `scripts/claude-hooks.mjs`                                                                | 改名为 `scripts/agent-guard.mjs`，加 Codex 的适配层（#3），Claude Code 和 Codex 共用；另加：编辑 `prototype/` 前请用户确认（Codex 只提醒）                                                                            | 原型冻结（ADR 0005 第 7 条）；两个代理共用（ADR 0003 第 3 条）                          |
 | PR 模板                   | 五个 `##` 小节                                                                            | 加“代理分工”（必填）；“AI 审查”包括 `/codex:review`，可以写“无（原因）”                                                                                                                                               | Claude 和 Codex 可以轮流承担 Issue（ADR 0004）                                          |
-| 标签和里程碑              | `area:contracts/io/agent/workbench/data`；`v0`、`v0.1`、`v0.2`                            | `area:core/client/server/protocol/content/platform/prototype`；`v0.1 规则核心` 到 `v1.0 Web 首测`                                                                                                                     | 模块和阶段不同（ADR 0001）；类型和状态标签不变                                          |
+| 标签和里程碑              | `area:contracts/io/agent/workbench/data`；`v0`、`v0.1`、`v0.2`                            | `area:core/client/server/protocol/content/platform/prototype`；LINE 01 到 LINE 04                                                                                                                                     | 模块和阶段不同（ADR 0006）；类型和状态标签不变                                          |
 | 证据和截图                | 用工作台的 `screenshot` 工具截游戏画面；游戏截图可以直接贴                                | 用浏览器面板截图或用户提供的截图；规则和联机的改动以测试和回放为证据；试玩参与者的原始数据不贴                                                                                                                        | 网页游戏，没有工作台；试玩数据只记匿名统计（ADR 0001 第 7 条）                          |
 | 验收环境变量前缀          | `AGL_*`                                                                                   | `TIDEHOOK_*`                                                                                                                                                                                                          | 前缀跟项目走；`check-pr.mjs` 对前缀的检查规则不变                                       |
 | `AGENTS.md` 和技能位置    | 一行的 `AGENTS.md` 指向 `CLAUDE.md`；技能在 `.claude/skills/`                             | `AGENTS.md` 是规则正本，`CLAUDE.md` 只有 `@AGENTS.md` 和 Claude 专用说明；技能的正本在 `.agents/skills/`，`npm run sync:skills` 复制到 `.claude/skills/`，`verify` 检查两边一致（#3）                                 | ADR 0004：AGENTS.md 是两个代理共用的规则正本                                            |

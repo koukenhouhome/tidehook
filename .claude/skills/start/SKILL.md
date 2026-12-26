@@ -17,8 +17,8 @@ argument-hint: <Issue 编号>
 1. 读取：`gh issue view <编号> --json title,body,state,labels,assignees`。Issue 已关闭，或带 `status:needs-decision`、`status:blocked` 标签时，停下来告诉用户。
 2. 类型按标题前缀：【功能】`feat`、【缺陷】`fix`、【文档】`docs`、【重构】`refactor`、【测试】`test`、【维护】`chore`（构建用 `build`，CI 用 `ci`）。
 3. 英文名：2–4 个小写英文单词，用连字符连接，例如 `first-collision-hit`。
-4. **查里程碑**：`gh issue view <编号> --json milestone --jq .milestone.title`，再列出各里程碑的未完成数：`gh api 'repos/{owner}/{repo}/milestones' --jq '.[] | [.title, .open_issues, .closed_issues] | @tsv'`。“当前最早的未完成里程碑”按顺序 `v0.1 规则核心` → `v0.2 选型与首轮试玩` → `v0.3 双人公网房` → `v0.4 完整航程` → `v1.0 Web 首测` 找第一个还有未关闭 Issue 的。
-   - Issue 不在这个里程碑里（或属于产品类却没有里程碑）：先停下来提醒用户，说明它属于哪个里程碑、当前最早的是哪个，请用户确认是否先做，再继续。`v0.1` 和 `v0.2` 按 ADR 0001 第 4 条可以并行，这时只说明，不必等用户确认；
+4. **查里程碑**：`gh issue view <编号> --json milestone --jq .milestone.title`，再列出各里程碑的未完成数：`gh api 'repos/{owner}/{repo}/milestones' --jq '.[] | [.title, .open_issues, .closed_issues] | @tsv'`。“当前最早的未完成里程碑”只按 LINE 01 · 日本版接入验证 → LINE 02 · 好友双人房 → LINE 03 · 双人航程体验 → LINE 04 · 日本区首测与发布准备 查找首个仍有开放 Issue 的阶段。旧里程碑不参与排序，仍须核对前置工作。
+   - Issue 不在这个里程碑里（或属于产品类却没有里程碑）：先停下来提醒用户，说明它属于哪个里程碑、当前最早的是哪个，请用户确认是否先做，再继续。处理旧任务时保留原归属；
    - 流程类 Issue 没有里程碑是正常的，不提醒。
 5. 验收标准还没有编号时，先按 `/issue` 的“更新”步骤补上编号。
 6. 带 `area:prototype` 的 Issue 会改冻结的原型（ADR 0005 第 7 条）：开场说明里写明，编辑 `prototype/` 时守卫钩子在 Claude Code 里会逐次请用户确认，Codex 须自行核对标签，不依赖应用提醒。

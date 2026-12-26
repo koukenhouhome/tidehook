@@ -2,7 +2,7 @@
 
 这是本仓库唯一的规则正本（ADR 0004 第 2 条），Claude Code 和 Codex 都按它工作。Claude Code 通过 `CLAUDE.md` 里的 `@AGENTS.md` 读到它；`CLAUDE.md` 只补充 Claude 专用的说明。改规则只改这里。
 
-Tidehook 是固定两人合作的横屏摆钩游戏，先做网页版，用 TypeScript 重写冻结在 `prototype/` 的原型（ADR 0001、0005）。本仓库公开（ADR 0002）。
+Tidehook 是固定两人合作的横屏摆钩游戏，优先发布日本 LINE MINI App（ADR 0006），用 TypeScript 重写冻结在 `prototype/` 的原型（ADR 0001、0005）。本仓库公开（ADR 0002）。
 
 ## 文档
 
