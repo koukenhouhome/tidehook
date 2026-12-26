@@ -512,3 +512,39 @@ fieldset {
     background: var(--cyan);
   }
 }
+
+.swing-options {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+.swing-options legend {
+  padding: 10px 0;
+}
+.swing-options label {
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 4px;
+  border-radius: 6px;
+  font-size: 1.12rem;
+  font-weight: 700;
+}
+@media (max-height: 430px) and (min-width: 561px) {
+  #categories {
+    display: grid;
+    grid-template-rows: repeat(5, minmax(36px, 1fr));
+    padding: 4px 7px;
+  }
+  #categories button {
+    margin: 0;
+    min-height: 36px;
+    padding-block: 2px;
+  }
+}
+@media (max-width: 560px) {
+  .swing-options {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}

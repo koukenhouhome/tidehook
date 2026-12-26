@@ -3,7 +3,9 @@ export type Language = (typeof languages)[number];
 export type Player = 'left' | 'right';
 export type Volume = 'master' | 'music' | 'effects';
 
+export const swingSpeeds = [0.8, 1, 1.2] as const;
 export interface Preferences {
+  readonly swingSpeed: (typeof swingSpeeds)[number];
   readonly language: Language;
   readonly audio: Readonly<Record<Volume, number>> & {
     readonly jointCue: boolean;
@@ -27,6 +29,7 @@ export function systemLanguage(preferred: readonly string[]): Language {
 export function defaults(language: Language): Preferences {
   return {
     language,
+    swingSpeed: 1,
     audio: { master: 80, music: 50, effects: 80, jointCue: true, muteInBackground: true },
     keys: { left: 'KeyF', right: 'KeyJ' },
   };
@@ -83,6 +86,7 @@ export function readPreferences(raw: string | null, fallback: Language): Prefere
   const audio = record(saved.audio);
   const keys = record(saved.keys);
   return {
+    swingSpeed: swingSpeeds.find((speed) => speed === saved.swingSpeed) ?? base.swingSpeed,
     language: isLanguage(saved.language) ? saved.language : base.language,
     audio: {
       master: volume(audio.master, base.audio.master),

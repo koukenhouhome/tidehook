@@ -1,13 +1,59 @@
+import { dialog, settings, keyLabel, openSettings } from '../../settings-preview/src/main.ts';
+import { voyageTextures } from './art.ts';
 import { createLocalInput } from '@tidehook/client-input';
-import { cast, createFixedStepClock, createLocalVoyage, type Item } from '@tidehook/core';
+import { cast, createFixedStepClock, createLocalVoyage } from '@tidehook/core';
 import './voyage.css';
 
 const strings = {
+  en: {
+    title: 'Tidehook',
+    short: '3 stages',
+    full: '10 stages',
+    controls: 'Left {left} · Right {right} · Tap either side · Enter to start',
+    start: 'Start',
+    next: 'Next stage',
+    retry: 'Retry',
+    finish: 'Voyage complete',
+    goal: 'Quota',
+    ring: 'Twin ring',
+    drill: 'Rock drill',
+    boost: 'Winch boost',
+    lens: 'Scope',
+    closing: 'Retrieving',
+    bronze: 'Bronze',
+    silver: 'Silver',
+    gold: 'Gold',
+    miss: 'Below quota',
+    names: [
+      'Low Tide Dock',
+      'Lighthouse Reef',
+      'Twin Veins',
+      'Crosscurrent',
+      'Goldsand Bay',
+      'Split Rock',
+      'Deep Trench',
+      'Clock Bay',
+      'Reef Gate',
+      'Homeward Light',
+    ],
+    hints: [
+      'Hook the same heart together.',
+      'Clear both sides. A twin ring buys time for the next joint lift.',
+      'Pick a heart together. A drill pierces one rock.',
+      'Clear the left side before the right hook goes for the heart.',
+      'Deliver a boost while your partner hauls a heavy load.',
+      'Drill through the rock and wait for the other hook.',
+      'Save the ring for the deep heart.',
+      'Bring the clock home before time runs out.',
+      'Clear the reef to open a path for your partner.',
+      'Agree on the order before collecting tools.',
+    ],
+  },
   zh: {
     title: '潮汐矿湾',
     short: '三关航程',
     full: '十关航程',
-    controls: '左 F · 右 J，或点击各自半边。Enter 开始。',
+    controls: '左 {left} · 右 {right}，或点击各自半边。Enter 开始。',
     start: '开始',
     next: '下一关',
     retry: '重试本关',
@@ -51,7 +97,7 @@ const strings = {
     title: '潮汐鉱湾',
     short: '全3面',
     full: '全10面',
-    controls: '左は F、右は J、または画面の左右をタップ。Enter で開始。',
+    controls: '左は {left}、右は {right}、または画面の左右をタップ。Enter で開始。',
     start: '開始',
     next: '次の面',
     retry: '再挑戦',
@@ -92,40 +138,22 @@ const strings = {
     ],
   },
 };
-const colors: Record<Item['k'], string> = {
-  ore: '#d8926e',
-  gold: '#ffd37c',
-  gem: '#64ddfc',
-  rock: '#8295ad',
-  heart: '#ff7585',
-  clock: '#a1e7bb',
-  lens: '#92eacd',
-  boost: '#bfadfe',
-  ring: '#f4aade',
-  drill: '#ffe093',
-};
-const symbols: Partial<Record<Item['k'], string>> = {
-  clock: '+6',
-  lens: '◎',
-  boost: '»',
-  ring: '∞',
-  drill: '↯',
-};
-const language = document.querySelector<HTMLSelectElement>('#language')!;
+const textures = voyageTextures();
 const canvas = document.querySelector<HTMLCanvasElement>('canvas')!;
 const context = canvas.getContext('2d')!;
 const title = document.querySelector<HTMLElement>('h1')!;
-const score = document.querySelector<HTMLElement>('#score')!;
+const timing = document.querySelector<HTMLElement>('#timing')!;
+const quota = document.querySelector<HTMLElement>('#quota')!;
 const hint = document.querySelector<HTMLElement>('#hint')!;
 const feedback = document.querySelector<HTMLElement>('#feedback')!;
 const medals = document.querySelector<HTMLOListElement>('#medals')!;
-const confirm = document.querySelector<HTMLButtonElement>('#confirm')!;
+const confirm = document.querySelector<HTMLButtonElement>('#action')!;
 const short = document.querySelector<HTMLButtonElement>('#short')!;
 const full = document.querySelector<HTMLButtonElement>('#full')!;
 const controls = document.querySelector<HTMLElement>('#controls')!;
-const input = createLocalInput(() => ({ left: 'KeyF', right: 'KeyJ' }));
+const input = createLocalInput(() => settings.keys);
 const clock = createFixedStepClock();
-let voyage = createLocalVoyage();
+let voyage = createLocalVoyage(3, settings.swingSpeed);
 let lastLevel: 3 | 10 = 3;
 let tick = 0;
 let confirmRequested = false;
@@ -133,8 +161,9 @@ let summaryKey = '';
 
 function resetVoyage(length: 3 | 10) {
   lastLevel = length;
-  voyage = createLocalVoyage(length);
+  voyage = createLocalVoyage(length, settings.swingSpeed);
   input.drain();
+  canvas.focus({ preventScroll: true });
   confirmRequested = false;
 }
 
@@ -142,11 +171,32 @@ short.addEventListener('click', () => resetVoyage(3));
 full.addEventListener('click', () => resetVoyage(10));
 confirm.addEventListener('click', () => {
   confirmRequested = true;
+  canvas.focus({ preventScroll: true });
+});
+const gear = document.querySelector<HTMLButtonElement>('#open')!;
+function pauseForSettings() {
+  input.setBlocked('settings', true);
+  confirmRequested = false;
+  clock.suspend();
+}
+gear.addEventListener('click', pauseForSettings);
+dialog.addEventListener('close', () => {
+  voyage.setSwingSpeed(settings.swingSpeed);
+  input.setBlocked('settings', false);
+  clock.suspend();
+  canvas.focus({ preventScroll: true });
 });
 window.addEventListener('keydown', (event) => {
+  if (dialog.open || event.defaultPrevented || document.hidden || !document.hasFocus()) return;
+  if (event.code === 'Escape' && !event.repeat) {
+    event.preventDefault();
+    pauseForSettings();
+    openSettings();
+    return;
+  }
   if (
-    event.target instanceof HTMLElement &&
-    (event.target.closest('select') || (event.code === 'Enter' && event.target.closest('button')))
+    event.target instanceof HTMLButtonElement &&
+    (event.code === 'Enter' || event.code === 'Space')
   )
     return;
   if (input.keyDown(event)) event.preventDefault();
@@ -161,6 +211,7 @@ canvas.addEventListener('pointercancel', (event) => input.pointerCancel(event.po
 function suspend() {
   const blocked = document.hidden || !document.hasFocus();
   input.setBlocked('blur', blocked);
+  if (blocked) confirmRequested = false;
   clock.suspend();
 }
 document.addEventListener('visibilitychange', suspend);
@@ -191,14 +242,28 @@ function text(value: string, x: number, y: number, color: string, size: number) 
   context.fillText(value, x, y);
 }
 
+function sprite(key: string, x: number, y: number, size: number, angle = 0) {
+  const image = textures.get(key)!;
+  context.save();
+  context.translate(x, y);
+  context.rotate(angle);
+  context.drawImage(image, -size / 2, -size / 2, size, size);
+  context.restore();
+}
 function draw() {
   context.clearRect(0, 0, canvas.width, canvas.height);
   const { game } = voyage;
+  const heart = game.joint && game.items[game.joint.id];
+  const progress = game.joint ? Math.min(1, (game.t - game.joint.start) / 1.35) : 0;
+  const lift = heart && {
+    x: heart.x + (640 - heart.x) * progress,
+    y: heart.y + (142 - heart.y) * progress,
+  };
   const palette = ['#6ce8ce', '#ffc97e'];
   for (const [seat, hook] of game.hooks.entries()) {
     const color = palette[seat]!;
-    const x = hook.x + Math.sin(hook.a) * hook.d;
-    const y = 142 + Math.cos(hook.a) * hook.d;
+    const x = lift ? lift.x + (seat ? 16 : -16) : hook.x + Math.sin(hook.a) * hook.d;
+    const y = lift ? lift.y : 142 + Math.cos(hook.a) * hook.d;
     if (game.guide && hook.s === 'aim') {
       const hit = cast(game, hook);
       const drilling = game.drill && game.items[hit.id]?.k === 'rock';
@@ -214,10 +279,16 @@ function draw() {
       if (drilling)
         disc(hook.x + Math.sin(hook.a) * hit.dist, 142 + Math.cos(hook.a) * hit.dist, 6, '#ffe093');
     }
-    line(hook.x, 142, x, y, color, 4);
-    disc(hook.x, 142, 17, color);
-    disc(x, y, 9, color);
-    text(seat ? 'J' : 'F', hook.x, 103, color, 26);
+    line(hook.x, 142, x, y, '#072638', 7);
+    line(hook.x, 142, x, y, color, 3);
+    sprite('winch' + seat, hook.x, 142, 156);
+    sprite('hook' + seat, x, y, 46, -hook.a);
+    const key = keyLabel(seat ? settings.keys.right : settings.keys.left);
+    context.fillStyle = '#062133eb';
+    context.beginPath();
+    context.roundRect(hook.x - 52, 12, 104, 38, 12);
+    context.fill();
+    text(key, hook.x, 31, color, 24);
   }
   for (const item of game.items) {
     if (item.state === 'gone') continue;
@@ -226,25 +297,21 @@ function draw() {
     if (carrier && item.state === 'lift') {
       x = carrier.x + Math.sin(carrier.a) * carrier.d;
       y = 142 + Math.cos(carrier.a) * carrier.d + item.r * 0.5;
-    } else if (item.state === 'pair' && game.joint) {
-      const progress = Math.min(1, (game.t - game.joint.start) / 1.35);
-      x += (640 - x) * progress;
-      y += (142 - y) * progress;
+    } else if (item.state === 'pair' && lift) {
+      ({ x, y } = lift);
     }
-    disc(x, y, item.r + 3, item.state === 'wait' || item.state === 'pair' ? '#fff4c2' : '#153446');
-    disc(x, y, item.r, colors[item.k]);
-    if (item.k === 'heart') {
-      const label =
-        carrier && item.state === 'wait' ? Math.max(0, carrier.hold - game.t).toFixed(1) : '◆';
-      text(label, x, y, '#54213b', 30);
-    } else if (symbols[item.k]) {
-      text(symbols[item.k]!, x, y, '#17374a', 24);
+    const active = item.state === 'wait' || item.state === 'pair';
+    if (active) disc(x, y, item.r + 5, '#ffda73');
+    sprite(item.k, x, y, item.r * (item.k === 'heart' ? 2.7 : 2.48));
+    if (carrier && item.state === 'wait') {
+      disc(x, y, 24, '#301c34eb');
+      text(Math.max(0, carrier.hold - game.t).toFixed(1), x, y, '#ffefb8', 24);
     }
   }
 }
 
 function updateHud() {
-  const locale = language.value === 'ja' ? 'ja' : 'zh';
+  const locale = settings.language === 'zh-CN' ? 'zh' : settings.language;
   document.documentElement.lang = locale;
   const labels = strings[locale];
   const { game, levelId, result } = voyage;
@@ -253,19 +320,11 @@ function updateHud() {
   full.textContent = labels.full;
   short.setAttribute('aria-pressed', String(lastLevel === 3));
   full.setAttribute('aria-pressed', String(lastLevel === 10));
-  controls.textContent = labels.controls;
-  score.textContent =
-    levelId +
-    '/' +
-    lastLevel +
-    '　' +
-    Math.ceil(game.time) +
-    ' s　' +
-    labels.goal +
-    ' ' +
-    game.score +
-    ' / ' +
-    voyage.goal;
+  controls.textContent = labels.controls
+    .replace('{left}', keyLabel(settings.keys.left))
+    .replace('{right}', keyLabel(settings.keys.right));
+  timing.textContent = `${levelId}/${lastLevel} · ${Math.ceil(game.time)} s · ${voyage.swingSpeed.toFixed(1)}×`;
+  quota.textContent = `${labels.goal} ${game.score} / ${voyage.goal}`;
   hint.textContent = labels.hints[levelId - 1]!;
   const powers = [
     game.ring && labels.ring,
@@ -296,11 +355,16 @@ function updateHud() {
         return item;
       }),
     );
-    if (voyage.finished) feedback.textContent = labels.finish + ' · ' + feedback.textContent;
-  } else if (voyage.finished) feedback.textContent = labels.finish + ' · ' + feedback.textContent;
+  }
+  if (voyage.finished) feedback.textContent = labels.finish + ' · ' + feedback.textContent;
 }
 
 function frame(now: number) {
+  if (dialog.open || document.hidden || !document.hasFocus()) {
+    clock.suspend();
+    requestAnimationFrame(frame);
+    return;
+  }
   const target = clock.update(now);
   while (tick < target) {
     const actions = input.drain();
@@ -315,4 +379,6 @@ function frame(now: number) {
   updateHud();
   requestAnimationFrame(frame);
 }
+draw();
+updateHud();
 requestAnimationFrame(frame);

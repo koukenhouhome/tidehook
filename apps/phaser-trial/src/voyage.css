@@ -1,86 +1,232 @@
-:root {
-  color-scheme: dark;
-  font:
-    16px/1.5 system-ui,
-    sans-serif;
-  background: #081f30;
-  color: #e7f6fa;
-}
 body {
-  margin: 0;
+  background: radial-gradient(ellipse at 50% 38%, #164558 0%, #081e30 60%, #030f1c);
+  display: grid;
+  place-items: center;
+  padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(6px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 }
-main {
-  width: min(94vw, 1040px);
-  margin: 0 auto;
-  padding: 1rem 0;
+.voyage {
+  width: min(100%, 1220px, calc((100dvh - 175px) * 1.855));
+  min-width: 0;
 }
-header,
-nav,
-.status {
+.voyage header,
+.voyage footer,
+.routes {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  flex-wrap: wrap;
+  gap: 12px;
 }
-header,
-.status {
-  justify-content: space-between;
+.voyage header {
+  height: 72px;
 }
-h1 {
-  font-size: clamp(1.25rem, 3vw, 1.8rem);
-  margin: 0;
+.voyage h1 {
+  color: #ffe4b5;
+  font-size: clamp(18px, 2vw, 27px);
+  margin: 0 auto 0 0;
+  letter-spacing: 0.035em;
 }
-button,
-select {
-  border: 1px solid #5594a9;
-  border-radius: 0.45rem;
-  background: #123b51;
-  color: #e7f6fa;
-  padding: 0.45rem 0.75rem;
-  font: inherit;
-  min-height: 44px;
+.routes {
+  gap: 0;
+  background: #061421;
+  border: 1px solid #386071;
+  border-radius: 12px;
+  padding: 3px;
 }
-button {
-  cursor: pointer;
+.voyage button {
+  color: #bee0e4;
+  background: transparent;
+  padding: 0 18px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  font-weight: 700;
 }
-button[aria-pressed='true'],
-#confirm {
-  background: #89e6d1;
-  color: #092737;
+.routes button[aria-pressed='true'] {
+  color: #8cffe1;
+  background: #143e45;
+  border-color: #2c766f;
 }
-button:focus-visible,
-select:focus-visible {
-  outline: 3px solid #ffd37c;
-  outline-offset: 3px;
+#open {
+  font:
+    30px/1 'Segoe UI Symbol',
+    sans-serif;
+  width: 48px;
+  height: 48px;
+  background: #153243;
+  color: #ffda9f;
+  border-color: #826743;
+  padding: 0;
 }
-.status {
-  min-height: 2.5rem;
+.voyage button:hover {
+  filter: brightness(1.2);
+  border-color: #ffdb9b;
 }
-canvas {
+.sea {
+  position: relative;
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 2px #d09b5f,
+    0 0 0 5px #071627,
+    0 14px 38px #02091088;
+}
+.sea canvas {
   width: 100%;
   display: block;
-  border: 1px solid #44798e;
-  box-sizing: border-box;
-  border-radius: 0.75rem;
-  background: #164159 url('./lagoon.svg') center / cover no-repeat;
+  outline: none;
+  border-radius: inherit;
+  background: #064055 url('./sunrise.webp') center / 100% 100% no-repeat;
   touch-action: none;
 }
-p {
-  margin: 0.35rem 0;
+.instruments {
+  position: absolute;
+  left: 50%;
+  top: 1.9%;
+  transform: translateX(-50%);
+  display: grid;
+  text-align: center;
+  font-size: clamp(12px, 1.38vw, 20px);
+  color: #fff5da;
+  background: #062338ed;
+  border: 1px solid #e8b873;
+  border-radius: 12px;
+  padding: 0.45em 0.95em;
+  white-space: nowrap;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 4px 0 #031e2a66;
+}
+#feedback {
+  color: #7effdf;
+  font-size: 0.86em;
+}
+.voyage footer {
+  position: relative;
+  justify-content: space-between;
+  min-height: 85px;
+}
+.voyage p {
+  margin: 0;
+}
+#hint {
+  color: #f2f9f7;
+  font-weight: 600;
 }
 #controls {
-  color: #bbd4e1;
+  color: #9ec1cf;
+  font-size: 0.88rem;
+  margin-top: 4px;
 }
-ol {
+#action {
+  min-height: 50px;
+  min-width: 135px;
+  background: linear-gradient(#ffdc87, #f7a84e);
+  color: #38200f;
+  border: 1px solid #ffefb5;
+  box-shadow: 0 3px #985028;
+  flex: none;
+}
+#medals {
   display: flex;
   flex-wrap: wrap;
-  padding: 0;
-  gap: 0.4rem 0.9rem;
+  gap: 6px 14px;
+  color: #ffe1aa;
   list-style: none;
-  color: #ffdb90;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
 }
-@media (orientation: landscape) and (max-height: 540px) {
-  main {
-    width: min(94vw, 115vh);
+@media (orientation: landscape) and (max-height: 560px) {
+  .voyage {
+    width: min(100%, calc((100dvh - 114px) * 1.855));
+    font-size: 12px;
+  }
+  .voyage header,
+  .voyage footer {
+    height: 50px;
+    min-height: 0;
+    gap: 5px;
+  }
+  .voyage h1 {
+    font-size: 14px;
+    letter-spacing: 0;
+  }
+  .voyage button,
+  #action {
+    min-height: 40px;
+    min-width: 0;
+    padding: 0 8px;
+  }
+  #open {
+    width: 44px;
+    height: 44px;
+    flex: none;
+  }
+  .routes {
+    padding: 0;
+  }
+  .instruments {
+    font-size: 11px;
+    padding: 3px 6px;
+  }
+  #controls {
+    font-size: 11px;
+    margin: 0;
+  }
+  .sea {
+    border-radius: 9px;
+  }
+  #medals {
+    font-size: 11px;
+  }
+}
+@media (max-width: 520px) {
+  .voyage header {
+    flex-wrap: wrap;
+    height: auto;
+    margin-bottom: 12px;
+  }
+  .voyage h1 {
+    width: 100%;
+  }
+  .instruments {
+    font-size: 10px;
+    padding: 2px;
+  }
+  #action {
+    min-width: 0;
+  }
+}
+
+.sea {
+  container-type: inline-size;
+}
+#quota::before {
+  content: '· ';
+}
+@container (max-width: 620px) {
+  .instruments {
+    font-size: clamp(9px, 3.25cqw, 12px);
+    padding: 2px 4px;
+    line-height: 1.15;
+  }
+  #quota {
+    display: block;
+  }
+  #quota::before {
+    content: none;
+  }
+  #feedback {
+    max-width: 40cqw;
+    white-space: normal;
+  }
+}
+@media (orientation: landscape) and (max-height: 330px) {
+  .voyage h1 {
+    font-size: 12px;
+  }
+  .routes button {
+    padding: 0 4px;
+  }
+  #controls {
+    display: none;
   }
 }
