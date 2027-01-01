@@ -1,0 +1,19 @@
+{
+  "name": "@tidehook/client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@tidehook/core": "0.0.0",
+    "@tidehook/protocol": "0.0.0"
+  },
+  "devDependencies": {
+    "@tidehook/server": "0.0.0",
+    "vite": "8.4.5"
+  }
+}

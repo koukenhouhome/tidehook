@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Tidehook</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1 data-text="title"></h1>
+        <label>
+          <span class="hidden" data-text="language"></span>
+          <select id="language">
+            <option value="ja">日本語</option>
+            <option value="zh-CN">简体中文</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+      </header>
+
+      <p id="notice" role="alert" hidden>
+        <span></span>
+        <button id="reload" type="button" data-text="reload"></button>
+      </p>
+
+      <section id="entry">
+        <p data-text="intro"></p>
+        <button id="create" type="button" class="primary" data-text="create"></button>
+        <p class="or" data-text="or"></p>
+        <form id="join" novalidate>
+          <label for="code" data-text="code"></label>
+          <input
+            id="code"
+            maxlength="6"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            aria-describedby="code-error"
+          />
+          <button data-text="join"></button>
+          <p id="code-error" role="alert"></p>
+        </form>
+      </section>
+
+      <p id="connecting" role="status" data-text="connecting" hidden></p>
+
+      <section id="room" hidden>
+        <p class="code"><span data-text="code"></span> <output id="room-code"></output></p>
+        <ol id="seats">
+          <li><b></b><span></span></li>
+          <li><b></b><span></span></li>
+        </ol>
+        <svg id="hooks" viewBox="0 0 320 120" aria-hidden="true">
+          <path d="M20 14H300" />
+          <g transform="translate(90 14)"><path d="M0 0V72m-9 0a9 9 0 1 0 18 0" /></g>
+          <g transform="translate(230 14)"><path d="M0 0V72m-9 0a9 9 0 1 0 18 0" /></g>
+        </svg>
+        <p id="status" role="status"></p>
+        <p id="count" aria-hidden="true"></p>
+        <div class="actions">
+          <button id="ready" type="button" class="primary"></button>
+          <button id="leave" type="button" data-text="leave"></button>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
