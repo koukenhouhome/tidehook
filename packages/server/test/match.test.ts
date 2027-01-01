@@ -372,6 +372,15 @@ describe('the rewind of a late shot', () => {
     expect(angleOf(300, 100)).toBe(angleOf(100, 100));
   });
 
+  it('aims by the very tick that was on the screen, whatever the fraction', () => {
+    // Drawn from tick 60 at 1,015 ms, received in tick 64 at 1,068 ms: 53 ms, but four ticks.
+    for (const pressed of [1001, 1008, 1015]) {
+      for (const received of [1034, 1049, 1068, 1083]) {
+        expect(angleOf(received - pressed, 100, received)).toBeCloseTo(angleOf(0, 0, 1005), 10);
+      }
+    }
+  });
+
   it('never aims from before the hook started to swing, or from the future', () => {
     expect(angleOf(100, 100, 50)).toBe(angleOf(50, 100, 50));
     expect(angleOf(-50, 100)).toBe(angleOf(0, 100));

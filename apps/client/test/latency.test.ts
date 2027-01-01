@@ -10,7 +10,7 @@ it('repeats exactly for the same conditions', () => {
 
 it('catches what the player aimed at despite a 100 ms round trip', () => {
   const conditions = { trip: 100, jitter: 30, rounds };
-  expect(measure({ ...conditions, maxRewindMs: 100 }).aimedItemCaught).toBeGreaterThan(88);
+  expect(measure({ ...conditions, maxRewindMs: 100 }).aimedItemCaught).toBeGreaterThan(95);
   expect(measure({ ...conditions, maxRewindMs: 0 }).aimedItemCaught).toBeLessThan(65);
 });
 

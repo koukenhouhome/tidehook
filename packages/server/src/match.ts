@@ -105,7 +105,7 @@ export class Match {
    * so a late or busy timer never slows the round down.
    */
   advance(now: number) {
-    const due = Math.floor(((now - this.startsAt) * LOCAL_TICK_RATE) / 1000);
+    const due = this.tickAt(now);
     while (this.tick < due && !this.done) this.runTick();
     if (this.done) return;
     const period = (tick: number) => Math.floor(tick / ticksPerUpdate);
@@ -121,20 +121,26 @@ export class Match {
     if (age > maxShotAgeMs || age < -maxShotLeadMs) return 'STALE_INPUT';
     this.advance(now);
     if (this.done) return 'INVALID_STATE';
-    this.rewindAim(seat, age);
+    this.rewindAim(seat, shot.serverTime);
     // Pressing while the hook is out is normal play and simply does nothing.
     if (fire(this.game, seat)) this.announce({ kind: 'fire', seat });
     return undefined;
   }
 
-  private rewindAim(seat: 0 | 1, age: number) {
+  /** The last tick that is complete at a server time. Clients show this one, too. */
+  private tickAt(time: number) {
+    return Math.floor(((time - this.startsAt) * LOCAL_TICK_RATE) / 1000);
+  }
+
+  private rewindAim(seat: 0 | 1, firedAt: number) {
     const hook = this.game.hooks[seat];
     if (this.game.mode !== 'play' || hook.s !== 'aim') return;
-    const ticks = Math.min(
-      Math.round((age * LOCAL_TICK_RATE) / 1000),
-      this.maxRewindTicks,
-      this.tick - this.aimingSince[seat],
+    const aimed = Math.max(
+      this.tickAt(firedAt),
+      this.tick - this.maxRewindTicks,
+      this.aimingSince[seat],
     );
+    const ticks = this.tick - aimed;
     if (ticks > 0) hook.p -= swingBy(ticks / LOCAL_TICK_RATE, this.speed);
   }
 
