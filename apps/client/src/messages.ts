@@ -50,6 +50,7 @@ const ja = {
   ring: 'ツインリング',
   drill: '岩砕きドリル',
   leave: 'ルームを出る',
+  quit: '出る',
   reload: '再読み込み',
   notices: {
     DISCONNECTED: '接続が切れました。同じコードでもう一度参加できます。',
@@ -115,6 +116,7 @@ const zh: typeof ja = {
   ring: '双环扣',
   drill: '碎岩锥',
   leave: '离开房间',
+  quit: '离开',
   reload: '刷新页面',
   notices: {
     DISCONNECTED: '连接已断开。可以用原来的房间码重新加入。',
@@ -178,6 +180,7 @@ const en: typeof ja = {
   ring: 'Twin ring',
   drill: 'Rock drill',
   leave: 'Leave room',
+  quit: 'Leave',
   reload: 'Reload',
   notices: {
     DISCONNECTED: 'Connection lost. You can rejoin with the same code.',

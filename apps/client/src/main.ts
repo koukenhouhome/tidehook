@@ -108,6 +108,7 @@ function render(state: LobbyState) {
   play.hidden = !round;
   document.body.classList.toggle('playing', Boolean(round));
   canvas.setAttribute('aria-label', text.scene);
+  find('#quit').setAttribute('aria-label', text.leave);
   if (starting) {
     scene.reset();
     // Otherwise Space or Enter would still press the button that had the focus.

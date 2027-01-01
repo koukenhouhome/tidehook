@@ -242,6 +242,8 @@ body.playing main {
   align-items: center;
   gap: 16px;
   min-height: 44px;
+  /* The size of the game assumes that this stays one line. */
+  white-space: nowrap;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: #ffe4b5;
@@ -286,6 +288,10 @@ body.playing main {
   main {
     width: min(100%, 680px);
   }
+  .hud {
+    gap: 12px;
+    font-size: 15px;
+  }
   #room .code {
     margin: 0;
   }
@@ -304,5 +310,14 @@ body.playing main {
   }
   #result {
     padding: 5px 14px;
+  }
+}
+@media (max-width: 480px) {
+  .hud {
+    gap: 8px;
+    font-size: 13px;
+  }
+  .hud button {
+    padding: 0 10px;
   }
 }
