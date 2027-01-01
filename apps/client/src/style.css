@@ -289,4 +289,20 @@ body.playing main {
   #room .code {
     margin: 0;
   }
+  .code output {
+    font-size: 24px;
+  }
+  #seats li {
+    padding: 4px 14px;
+  }
+  #voyage {
+    margin-top: 6px;
+  }
+  #status,
+  #result {
+    margin: 6px 0;
+  }
+  #result {
+    padding: 5px 14px;
+  }
 }
