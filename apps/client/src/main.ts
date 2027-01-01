@@ -77,6 +77,7 @@ function render(state: LobbyState) {
   const round = state.phase === 'lobby' ? state.round : undefined;
   room.hidden = state.phase !== 'lobby' || Boolean(round);
   const starting = Boolean(round) && play.hidden;
+  if (!round && !play.hidden) guardRoom();
   play.hidden = !round;
   document.body.classList.toggle('playing', Boolean(round));
   canvas.setAttribute('aria-label', text.scene);
@@ -118,6 +119,12 @@ function render(state: LobbyState) {
     result.textContent = fill(text.result, { n, score, goal, medal: text[medal ?? 'missed'] });
   }
   draw();
+}
+
+/** A player may still be tapping when the round ends. Do not let that press Leave or Ready. */
+function guardRoom() {
+  room.inert = true;
+  setTimeout(() => (room.inert = false), 800);
 }
 
 let animation = 0;

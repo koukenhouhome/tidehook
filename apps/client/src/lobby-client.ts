@@ -142,6 +142,7 @@ export function createLobbyClient(options: {
           round: details,
           seat: state.seat,
           serverNow: () => clock.serverNow(),
+          now,
           sendShot: (seq, serverTime) =>
             send({ version: VERSION, type: 'fire', round, seq, serverTime }),
           askForState: () => send({ version: VERSION, type: 'resync', round }),

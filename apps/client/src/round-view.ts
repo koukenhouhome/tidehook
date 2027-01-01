@@ -61,11 +61,14 @@ function poseOf(game: Readonly<Game>, seat: Seat): Pose {
 export function createRoundView(options: {
   round: Round;
   seat: Seat;
+  /** Estimated server time. It jumps when the estimate improves, so it only decides ticks. */
   serverNow(): number;
+  /** The device's steady clock, for everything that lasts. */
+  now(): number;
   sendShot(seq: number, serverTime: number): void;
   askForState(): void;
 }) {
-  const { round, seat, serverNow } = options;
+  const { round, seat, serverNow, now } = options;
   let truth: { tick: number; game: Game } | undefined;
   let ahead: { tick: number; game: Game } | undefined;
   let shot: { tick: number; game: Game; firedAt: number; shots: number } | undefined;
@@ -87,7 +90,7 @@ export function createRoundView(options: {
       ahead.tick++;
     }
     if (!shot) return;
-    if (serverNow() - shot.firedAt > confirmWithinMs || ahead.game.mode !== 'play') {
+    if (now() - shot.firedAt > confirmWithinMs || ahead.game.mode !== 'play') {
       change(() => (shot = undefined));
       return;
     }
@@ -107,7 +110,7 @@ export function createRoundView(options: {
   function shown(): Poses | undefined {
     const poses = targets();
     if (!poses || !offsets) return poses;
-    const left = Math.exp(-(serverNow() - offsets.at) / fadeMs);
+    const left = Math.exp(-(now() - offsets.at) / fadeMs);
     const add = (side: Seat): Pose => ({
       angle: poses[side].angle + offsets!.poses[side].angle * left,
       length: poses[side].length + offsets!.poses[side].length * left,
@@ -125,7 +128,7 @@ export function createRoundView(options: {
       angle: before[side].angle - after[side].angle,
       length: before[side].length - after[side].length,
     });
-    offsets = { at: serverNow(), poses: [difference(0), difference(1)] };
+    offsets = { at: now(), poses: [difference(0), difference(1)] };
   }
 
   function accept(tick: number, game: Game) {
@@ -139,8 +142,8 @@ export function createRoundView(options: {
   }
 
   function ask() {
-    if (serverNow() - askedAt < askAgainMs) return;
-    askedAt = serverNow();
+    if (now() - askedAt < askAgainMs) return;
+    askedAt = now();
     options.askForState();
   }
 
@@ -168,13 +171,13 @@ export function createRoundView(options: {
     /** Fire the player's own hook. Returns whether there was anything to fire. */
     shoot(): boolean {
       catchUp();
-      const now = serverNow();
-      if (!truth || !ahead || shot || now < round.startsAt) return false;
+      const serverTime = serverNow();
+      if (!truth || !ahead || shot || serverTime < round.startsAt) return false;
       const game = structuredClone(ahead.game);
       const { shots } = truth.game.hooks[seat];
       if (!fire(game, seat)) return false;
-      shot = { tick: ahead.tick, game, firedAt: now, shots };
-      options.sendShot(++seq, now);
+      shot = { tick: ahead.tick, game, firedAt: now(), shots };
+      options.sendShot(++seq, serverTime);
       return true;
     },
 

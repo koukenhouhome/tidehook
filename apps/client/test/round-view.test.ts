@@ -177,6 +177,7 @@ it.each([12345, 117074, 221803, 326532, 431261])(
 /** One view fed by hand from a real match, without a network. */
 function direct() {
   let now = 0;
+  let shift = 0;
   const wire: ServerMessage[] = [];
   const match = new Match({ round: 1, level: 1, startsAt: 0, broadcast: (m) => wire.push(m) });
   const round = wire.shift() as unknown as Round;
@@ -184,7 +185,8 @@ function direct() {
   const view = createRoundView({
     round,
     seat: 0,
-    serverNow: () => now,
+    serverNow: () => now + shift,
+    now: () => now,
     sendShot: (seq, serverTime) =>
       match.shoot(0, { version: 1, type: 'fire', round: 1, seq, serverTime }, now),
     askForState: () => asks.push(now),
@@ -200,6 +202,8 @@ function direct() {
     asks,
     give,
     match,
+    /** Correct the estimate of the server's clock. */
+    shiftClock: (ms: number) => (shift = ms),
     /** Run the server and return what it sent, for the test to deliver or not. */
     run(ms: number) {
       for (const end = now + ms; now < end;) {
@@ -220,6 +224,22 @@ it('ignores repeated and old updates without asking for the state', () => {
   give([messages[0]!]);
   expect(view.frame()).toEqual(before);
   expect(asks).toEqual([]);
+});
+
+it('keeps fading a correction when the clock estimate moves back', () => {
+  const { view, run, give, shiftClock } = direct();
+  give(run(420));
+  // Within the lead that the server accepts.
+  shiftClock(90);
+  expect(view.shoot()).toBe(true);
+  // The server's answer replaces the early shot: a correction starts to fade here.
+  for (let i = 0; i < 20 && view.frame()!.game.hooks[0].shots === 0; i++) give(run(10));
+  expect(view.frame()!.game.hooks[0].shots).toBe(1);
+  const before = view.frame()!.poses[0];
+  shiftClock(0);
+  const after = view.frame()!.poses[0];
+  expect(Math.abs(after.length - before.length)).toBeLessThan(1);
+  expect(Math.abs(after.angle - before.angle)).toBeLessThan(0.01);
 });
 
 it('asks for a lost state at most once every 300 ms', () => {
