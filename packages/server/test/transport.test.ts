@@ -48,6 +48,22 @@ it('starts the same round on two real connections', async () => {
   expect(starts[1]).toEqual(starts[0]);
 });
 
+it('runs the round and applies shots over real connections', async () => {
+  server = await serve({ port: 0, countdownMs: 50 });
+  const { host, guest } = await pair();
+  for (const peer of [host, guest]) peer.say({ version, type: 'ready', ready: true });
+  await host.until('delta');
+  const start = host.inbox.find((message) => message.type === 'start')!;
+  const { tick } = host.inbox.findLast((message) => message.type === 'delta')!;
+  const serverTime = start.startsAt + (tick * 1000) / 60;
+  guest.say({ version, type: 'fire', round: 1, seq: 1, serverTime });
+  await host.until('event');
+  expect(host.inbox.find((message) => message.type === 'event')).toMatchObject({
+    kind: 'fire',
+    seat: 1,
+  });
+});
+
 it('survives binary, oversized and flooding clients', async () => {
   server = await serve({ port: 0 });
   const binary = await open();

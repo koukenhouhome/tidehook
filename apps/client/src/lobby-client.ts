@@ -100,7 +100,7 @@ export function createLobbyClient(options: {
       case 'lobby': {
         if (state.phase !== 'lobby') return;
         const { code, seat, synced } = state;
-        // A lobby update after the start means that a player left: there is no round any more.
+        // A lobby update after the start means that the round ended or a player left.
         const { occupied, ready } = message;
         return change({ phase: 'lobby', code, seat, synced, occupied, ready });
       }
@@ -119,8 +119,13 @@ export function createLobbyClient(options: {
         });
       }
       case 'error':
-        // Losing a race, e.g. cancelling just as the round starts, is not worth a message.
-        if (state.phase === 'lobby' && message.reason === 'INVALID_STATE') return;
+        // Losing a race, e.g. cancelling just as the round starts or firing too late, only costs
+        // that one action.
+        if (
+          state.phase === 'lobby' &&
+          (message.reason === 'INVALID_STATE' || message.reason === 'STALE_INPUT')
+        )
+          return;
         return end(message.reason);
     }
   }

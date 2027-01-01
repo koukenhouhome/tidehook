@@ -137,6 +137,35 @@ it('returns to the lobby when the partner drops out of the countdown', async () 
   expect(guest.lobby().synced).toBe(true);
 });
 
+it('returns to the lobby when the round is over and can start another', async () => {
+  const host = player();
+  const guest = player();
+  await meet(host, guest);
+  for (const { client } of [host, guest]) client.setReady(true);
+  await wait(COUNTDOWN_MS + 30_000);
+  lobby.advance();
+  await wait(100);
+  expect(host.lobby().round?.round).toBe(1);
+  await wait(31_000);
+  lobby.advance();
+  await wait(100);
+  expect(host.lobby()).toMatchObject({ occupied: [true, true], ready: [false, false] });
+  expect(host.lobby().round).toBeUndefined();
+  for (const { client } of [host, guest]) client.setReady(true);
+  await wait(200);
+  expect(guest.lobby().round?.round).toBe(2);
+});
+
+it('stays in the room when the server refuses a late action', async () => {
+  const late = { version: 1, type: 'error', supported: 1, reason: 'STALE_INPUT' };
+  const host = player({ alter: (m) => (m.type === 'lobby' && m.ready[0] ? late : m) });
+  host.client.create();
+  await wait(1000);
+  host.client.setReady(true);
+  await wait(200);
+  expect(host.lobby().occupied).toEqual([true, false]);
+});
+
 it.each([
   ['the protocol', (m: ServerMessage) => ({ ...m, version: 2 })],
   ['a level layout', (m: ServerMessage) => (m.type === 'start' ? { ...m, layout: 99 } : m)],
