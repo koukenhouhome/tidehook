@@ -10,7 +10,7 @@ import {
 import { createLobbyClient, type LobbyState } from './lobby-client.ts';
 import { messages, noticeText } from './messages.ts';
 import { parseRoomCode } from './room-code.ts';
-import { hookAngles } from './swing.ts';
+import { createScene } from './scene.ts';
 
 const find = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
 const language = find<HTMLSelectElement>('#language');
@@ -22,9 +22,18 @@ const room = find<HTMLElement>('#room');
 const code = find<HTMLInputElement>('#code');
 const codeError = find<HTMLElement>('#code-error');
 const seats = document.querySelectorAll<HTMLElement>('#seats li');
-const hooks = document.querySelectorAll<SVGPathElement>('#hooks g path');
 const status = find<HTMLElement>('#status');
 const count = find<HTMLElement>('#count');
+const play = find<HTMLElement>('#play');
+const canvas = find<HTMLCanvasElement>('#scene');
+const result = find<HTMLElement>('#result');
+const hint = find<HTMLElement>('#hint');
+const scene = createScene(canvas);
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+/** Fill `{name}` placeholders. */
+const fill = (template: string, values: Record<string, string | number>) =>
+  template.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key]));
 const ready = find<HTMLButtonElement>('#ready');
 
 function load(): string | null {
@@ -65,7 +74,18 @@ function render(state: LobbyState) {
 
   entry.hidden = state.phase !== 'idle';
   connecting.hidden = state.phase !== 'connecting';
-  room.hidden = state.phase !== 'lobby';
+  const round = state.phase === 'lobby' ? state.round : undefined;
+  room.hidden = state.phase !== 'lobby' || Boolean(round);
+  const starting = Boolean(round) && play.hidden;
+  if (!round && !play.hidden) guardRoom();
+  play.hidden = !round;
+  document.body.classList.toggle('playing', Boolean(round));
+  canvas.setAttribute('aria-label', text.scene);
+  if (starting) {
+    scene.reset();
+    // Otherwise Space or Enter would still press the button that had the focus.
+    canvas.focus({ preventScroll: true });
+  }
   const shown = state.phase === 'idle' ? state.notice : undefined;
   notice.hidden = !shown;
   if (shown) notice.querySelector('span')!.textContent = noticeText(preferences.language, shown);
@@ -86,41 +106,70 @@ function render(state: LobbyState) {
         : text.waiting;
   });
   const mine = state.ready[state.seat];
-  ready.hidden = Boolean(state.round);
   ready.disabled = !mine && !state.synced;
   ready.textContent = mine ? text.cancelReady : text.getReady;
-  if (!state.round) {
-    status.textContent = !state.occupied.every(Boolean)
-      ? text.needPartner
-      : state.synced
-        ? text.bothReady
-        : text.syncing;
+  status.textContent = !state.occupied.every(Boolean)
+    ? text.needPartner
+    : state.synced
+      ? text.bothReady
+      : text.syncing;
+  result.hidden = !state.result;
+  if (state.result) {
+    const { round: n, score, goal, medal } = state.result;
+    result.textContent = fill(text.result, { n, score, goal, medal: text[medal ?? 'missed'] });
   }
   draw();
 }
 
-let frame = 0;
-function draw() {
-  cancelAnimationFrame(frame);
-  const { state } = client;
-  const round = state.phase === 'lobby' ? state.round : undefined;
-  if (!round) {
-    count.textContent = '';
-    for (const hook of hooks) hook.removeAttribute('transform');
-    return;
-  }
-  const text = messages[preferences.language];
-  const now = client.serverNow();
-  const left = round.startsAt - now;
-  count.textContent = left > 0 ? String(Math.ceil(left / 1000)) : text.started;
-  const label = `${text.round.replace('{n}', String(round.round))} · ${left > 0 ? text.countdown : text.started}`;
-  if (status.textContent !== label) status.textContent = label;
-  hookAngles(round, now).forEach((angle, seat) => {
-    // Screen y points down, so a positive angle (to the right) turns counterclockwise.
-    hooks[seat]!.setAttribute('transform', `rotate(${(-angle * 180) / Math.PI})`);
-  });
-  frame = requestAnimationFrame(draw);
+/** A player may still be tapping when the round ends. Do not let that press Leave or Ready. */
+function guardRoom() {
+  room.inert = true;
+  setTimeout(() => (room.inert = false), 800);
 }
+
+let animation = 0;
+function draw() {
+  cancelAnimationFrame(animation);
+  const { state, view } = client;
+  if (state.phase !== 'lobby' || !state.round || !view) return;
+  animation = requestAnimationFrame(draw);
+  const frame = view.frame();
+  if (!frame) return; // The first state follows right behind the start message.
+  const text = messages[preferences.language];
+  const { goal, startsAt, round } = state.round;
+  const left = startsAt - client.serverNow();
+  // Written every frame, so leave the page alone unless something changed.
+  const put = (element: HTMLElement, value: string) => {
+    if (element.textContent !== value) element.textContent = value;
+  };
+  put(count, left > 0 ? String(Math.ceil(left / 1000)) : left > -700 ? text.started : '');
+  put(find('#time'), fill(text.seconds, { n: Math.ceil(frame.game.time) }));
+  put(find('#score'), fill(text.score, { score: frame.score, goal }));
+  put(hint, frame.lagging ? text.lagging : left > 0 ? fill(text.round, { n: round }) : text.tap);
+  const { you, partner, clock, lens, boost } = text;
+  scene.draw(
+    frame,
+    view.takeNews(),
+    state.seat,
+    { you, partner, effects: { clock, lens, boost } },
+    performance.now(),
+    calm.matches,
+  );
+}
+
+canvas.addEventListener('pointerdown', (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  client.view?.shoot();
+});
+window.addEventListener('keydown', (event) => {
+  if (!client.view || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+  // Each player has a whole device, so both same-screen keys fire the one hook.
+  if (![preferences.keys.left, preferences.keys.right, 'Space'].includes(event.code)) return;
+  if (event.target instanceof HTMLButtonElement && event.code === 'Space') return;
+  event.preventDefault();
+  client.view.shoot();
+});
 
 find('#create').addEventListener('click', () => client.create());
 find('#join').addEventListener('submit', (event) => {
@@ -137,7 +186,9 @@ ready.addEventListener('click', () => {
   const { state } = client;
   if (state.phase === 'lobby') client.setReady(!state.ready[state.seat]);
 });
-find('#leave').addEventListener('click', () => client.leave());
+for (const button of ['#leave', '#quit']) {
+  find(button).addEventListener('click', () => client.leave());
+}
 reload.addEventListener('click', () => location.reload());
 language.addEventListener('change', () => {
   const chosen = languages.find((value): value is Language => value === language.value);

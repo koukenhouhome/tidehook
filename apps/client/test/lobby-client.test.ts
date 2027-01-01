@@ -1,75 +1,16 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ServerMessage } from '@tidehook/protocol';
-import { COUNTDOWN_MS, Lobby } from '@tidehook/server';
-import { createLobbyClient, type LobbyState } from '../src/lobby-client.ts';
-import { hookAngles } from '../src/swing.ts';
+import { COUNTDOWN_MS, type Lobby } from '@tidehook/server';
+import { join, meet, real, startServer, wait } from './network.ts';
 
-// Everything here runs on fake time, including the delays of a simulated network.
-const real = () => performance.now();
 let lobby: Lobby;
 beforeEach(() => {
-  vi.useFakeTimers();
-  lobby = new Lobby(() => real() + 777_000);
+  lobby = startServer();
 });
 afterEach(() => {
   vi.useRealTimers();
 });
-
-function player({ skew = 0, out = 20, back = 20, alter = (m: ServerMessage): unknown => m } = {}) {
-  const states: LobbyState[] = [];
-  const sent: string[] = [];
-  let cut = () => {};
-  let muted = false;
-  const client = createLobbyClient({
-    now: () => real() + skew,
-    onChange: (state) => states.push(state),
-    connect(events) {
-      let open = true;
-      const closed = () => {
-        if (!open) return;
-        open = false;
-        session.disconnect();
-        setTimeout(events.close, back);
-      };
-      const session = lobby.connect('test', {
-        send: (message) => {
-          const wire = JSON.stringify(alter(message));
-          setTimeout(() => !muted && events.message(wire), back);
-        },
-        close: closed,
-      });
-      cut = closed;
-      setTimeout(events.open, out);
-      return {
-        send: (wire) => {
-          sent.push((JSON.parse(wire) as { type: string }).type);
-          setTimeout(() => session.receive(wire), out);
-        },
-        close: () => setTimeout(closed, out),
-      };
-    },
-  });
-  return {
-    client,
-    states,
-    sent,
-    cut: () => cut(),
-    mute: () => (muted = true),
-    lobby() {
-      if (client.state.phase !== 'lobby') throw Error(`in ${client.state.phase}`);
-      return client.state;
-    },
-  };
-}
-type Player = ReturnType<typeof player>;
-const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
-
-async function meet(host: Player, guest: Player) {
-  host.client.create();
-  await wait(1000);
-  guest.client.join(host.lobby().code);
-  await wait(3000);
-}
+const player = (options?: Parameters<typeof join>[1]) => join(lobby, options);
 
 it('starts both hooks at the same real moment on devices with different clocks', async () => {
   const host = player({ skew: 3_600_000, out: 15, back: 25 });
@@ -93,14 +34,16 @@ it('starts both hooks at the same real moment on devices with different clocks',
   expect(Math.abs(errors[0]!)).toBeLessThanOrEqual(5.001);
   expect(Math.abs(errors[1]!)).toBeLessThanOrEqual(0.001);
 
-  const resting = hookAngles(host.lobby().round!, host.client.serverNow());
+  const poses = ({ client }: typeof host) => client.view!.frame()!.poses;
+  const resting = poses(host);
+  expect(poses(guest)).toEqual(resting);
   await wait(begins - real() + 900);
-  const [left, right] = [host, guest].map(({ client, lobby }) =>
-    hookAngles(lobby().round!, client.serverNow()),
-  );
+  const [left, right] = [poses(host), poses(guest)];
   expect(left).not.toEqual(resting);
-  // 5 ms of swing at full speed is about 0.6 degrees.
-  for (const seat of [0, 1] as const) expect(left![seat]).toBeCloseTo(right![seat], 1);
+  // One 60 Hz tick of swing at full speed is about 2 degrees.
+  for (const seat of [0, 1] as const) {
+    expect(Math.abs(left[seat].angle - right[seat].angle)).toBeLessThan(0.036);
+  }
 });
 
 it('offers ready only after the clock is measured', async () => {
@@ -143,17 +86,18 @@ it('returns to the lobby when the round is over and can start another', async ()
   await meet(host, guest);
   for (const { client } of [host, guest]) client.setReady(true);
   await wait(COUNTDOWN_MS + 30_000);
-  lobby.advance();
-  await wait(100);
   expect(host.lobby().round?.round).toBe(1);
   await wait(31_000);
-  lobby.advance();
-  await wait(100);
-  expect(host.lobby()).toMatchObject({ occupied: [true, true], ready: [false, false] });
+  expect(host.lobby()).toMatchObject({
+    occupied: [true, true],
+    ready: [false, false],
+    result: { round: 1, score: 0, goal: 2200, medal: null },
+  });
   expect(host.lobby().round).toBeUndefined();
   for (const { client } of [host, guest]) client.setReady(true);
   await wait(200);
   expect(guest.lobby().round?.round).toBe(2);
+  expect(guest.lobby()).not.toHaveProperty('result');
 });
 
 it('stays in the room when the server refuses a late action', async () => {

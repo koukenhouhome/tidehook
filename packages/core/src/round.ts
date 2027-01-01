@@ -1,5 +1,5 @@
 import { advanceAiming, cast, type SwingSpeed } from './aiming.ts';
-import { itemRules, restingLength, type Game, type Hook } from './level.ts';
+import { itemRules, restingLength, type Game, type Hook, type Item } from './level.ts';
 
 const launchSpeed = 860;
 const emptyReturnSpeed = 980;
@@ -15,11 +15,16 @@ function reset(hook: Hook) {
   hook.id = -1;
 }
 
+/** Points for one item, lifted by one hook or by both. */
+export function pointsFor(kind: Item['k'], joint = false): number {
+  return joint ? 560 : itemRules[kind].points;
+}
+
 function bank(game: Game, hook: Hook, paired = false) {
   const item = game.items[hook.id];
   if (!item || item.state === 'gone') return;
   item.state = 'gone';
-  const points = paired ? 560 : itemRules[item.k].points;
+  const points = pointsFor(item.k, paired);
   game.score += points;
   hook.flash = '+' + points;
   hook.until = game.t + 1.1;
