@@ -296,6 +296,20 @@ it('gives a resync that the next update continues from', () => {
   expect(match.guest.all('error').at(-1)).toMatchObject({ reason: 'STALE_INPUT' });
 });
 
+it('answers a burst of resync requests once, then again later', () => {
+  const match = play();
+  match.at(100);
+  match.lobby.advance();
+  const answers = () => match.guest.all('snapshot').length;
+  const before = answers();
+  const ask = () => match.guest.say({ version, type: 'resync', round: 1 });
+  for (let i = 0; i < 20; i++) ask();
+  expect(answers()).toBe(before + 1);
+  time += 250;
+  ask();
+  expect(answers()).toBe(before + 2);
+});
+
 it('returns both players to the lobby after the result, even if a shot ends the round', () => {
   const match = play();
   match.at(4000);

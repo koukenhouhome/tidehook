@@ -54,7 +54,9 @@ it('runs the round and applies shots over real connections', async () => {
   for (const peer of [host, guest]) peer.say({ version, type: 'ready', ready: true });
   await host.until('delta');
   const start = host.inbox.find((message) => message.type === 'start')!;
-  guest.say({ version, type: 'fire', round: 1, seq: 1, serverTime: start.startsAt });
+  const { tick } = host.inbox.findLast((message) => message.type === 'delta')!;
+  const serverTime = start.startsAt + (tick * 1000) / 60;
+  guest.say({ version, type: 'fire', round: 1, seq: 1, serverTime });
   await host.until('event');
   expect(host.inbox.find((message) => message.type === 'event')).toMatchObject({
     kind: 'fire',

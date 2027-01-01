@@ -4,6 +4,8 @@ import { RoomDirectory, type Ticket } from './rooms.ts';
 
 /** Time between the second player getting ready and both hooks starting to swing. */
 export const COUNTDOWN_MS = 3000;
+/** A full state is far larger than the request for it, so answer one connection this rarely. */
+const resyncEveryMs = 250;
 const level = 1;
 
 /** One connection, as seen by the lobby. Both calls must be safe after it has closed. */
@@ -47,6 +49,7 @@ export class Lobby {
   connect(source: string, peer: Peer): Session {
     let ticket: Ticket | undefined;
     let open = true;
+    let resyncFrom = 0;
 
     const fail = (reason: ErrorReason) =>
       peer.send({ version: VERSION, type: 'error', supported: VERSION, reason });
@@ -145,6 +148,9 @@ export class Lobby {
             const match = ticket && this.tables.get(ticket.code)?.match;
             if (!match) return fail('INVALID_STATE');
             if (message.round !== match.round) return fail('STALE_INPUT');
+            // The answer to the previous request is already on its way.
+            if (this.now() < resyncFrom) return;
+            resyncFrom = this.now() + resyncEveryMs;
             peer.send(match.snapshot());
             return;
           }
