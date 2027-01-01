@@ -61,7 +61,7 @@ it('offers ready only after the clock is measured', async () => {
   expect(host.lobby().synced).toBe(true);
 });
 
-it('returns to the lobby when the partner drops out of the countdown', async () => {
+it('returns to the lobby when the partner leaves during the countdown', async () => {
   const host = player();
   const guest = player();
   await meet(host, guest);
@@ -70,11 +70,11 @@ it('returns to the lobby when the partner drops out of the countdown', async () 
   guest.client.setReady(true);
   await wait(200);
   expect(host.lobby().round).toBeDefined();
-  guest.cut();
+  guest.client.leave();
   await wait(100);
   expect(host.lobby()).toMatchObject({ occupied: [true, false], ready: [false, false] });
   expect(host.lobby().round).toBeUndefined();
-  expect(guest.client.state).toEqual({ phase: 'idle', notice: 'DISCONNECTED', lastCode: code });
+  expect(guest.client.state).toEqual({ phase: 'idle', lastCode: code });
   guest.client.join(code);
   await wait(1000);
   expect(guest.lobby().synced).toBe(true);
@@ -143,7 +143,7 @@ it('gives up on a silent connection and ignores it afterwards', async () => {
   host.client.create();
   await wait(1000);
   host.mute();
-  await wait(13_000);
+  await wait(30_000);
   expect(host.client.state).toMatchObject({ phase: 'idle', notice: 'DISCONNECTED' });
   const changes = host.states.length;
   await wait(60_000);

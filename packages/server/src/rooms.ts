@@ -3,7 +3,13 @@ import { CODE_ALPHABET, VERSION, type ServerMessage } from '@tidehook/protocol';
 
 type Admission = Extract<ServerMessage, { type: 'seat' | 'error' }>;
 export type Ticket = Extract<Admission, { type: 'seat' }>;
-type Room = { seats: [string | null, string | null]; emptySince: number | null };
+type Tokens = [string | null, string | null];
+type Room = {
+  seats: Tokens;
+  /** Tokens that were replaced by a ticket which may not have reached its player yet. */
+  previous: Tokens;
+  emptySince: number | null;
+};
 const minute = 60_000;
 const emptyLifetime = 5 * minute;
 const maxRooms = 10;
@@ -15,6 +21,10 @@ function generateCode() {
   return Array.from({ length: 6 }, () =>
     CODE_ALPHABET.charAt(randomInt(CODE_ALPHABET.length)),
   ).join('');
+}
+
+function newToken() {
+  return randomBytes(32).toString('base64url');
 }
 
 // The transport supplies an opaque source key, independent of the connection ID.
@@ -58,7 +68,7 @@ export class RoomDirectory {
     for (let attempt = 0; attempt < 16; attempt++) {
       const code = generateCode();
       if (this.rooms.has(code)) continue;
-      const room: Room = { seats: [null, null], emptySince: null };
+      const room: Room = { seats: [null, null], previous: [null, null], emptySince: null };
       const result = this.claim(code, room);
       this.rooms.set(code, room);
       return result;
@@ -70,11 +80,35 @@ export class RoomDirectory {
     const room = this.rooms.get(code);
     return room ? this.claim(code, room) : reject('ROOM_GONE');
   }
+  /**
+   * Exchange a ticket's token for a new ticket to the same seat. The old token works until
+   * `confirm`, because the new ticket can be lost on its way.
+   */
+  renew(source: string, code: string, token: string): Admission {
+    const room = this.rooms.get(code);
+    const seat = ([0, 1] as const).find(
+      (side) => room?.seats[side] === token || room?.previous[side] === token,
+    );
+    if (!room || seat === undefined) {
+      // The answer tells whether a room exists, so it counts as a guess at a code.
+      if (!this.allow(source, 'join')) return reject('RATE_LIMITED');
+      return reject(room ? 'SEAT_EXPIRED' : 'ROOM_GONE');
+    }
+    const fresh = newToken();
+    room.seats[seat] = fresh;
+    room.previous[seat] = token;
+    return { version: VERSION, type: 'seat', code, seat, token: fresh };
+  }
+  /** The player has this ticket, so older tokens for the seat are no longer needed. */
+  confirm({ code, seat, token }: Ticket) {
+    const room = this.rooms.get(code);
+    if (room?.seats[seat] === token) room.previous[seat] = null;
+  }
   // Keep the availability check and assignment in one synchronous turn.
   private claim(code: string, room: Room): Admission {
     const seat = room.seats[0] === null ? 0 : 1;
     if (room.seats[seat] !== null) return reject('ROOM_FULL');
-    const token = randomBytes(32).toString('base64url');
+    const token = newToken();
     room.seats[seat] = token;
     room.emptySince = null;
     return { version: VERSION, type: 'seat', code, seat, token };
@@ -88,6 +122,7 @@ export class RoomDirectory {
     const room = this.rooms.get(ticket.code);
     if (!room || !ticket.token || room.seats[ticket.seat] !== ticket.token) return false;
     room.seats[ticket.seat] = null;
+    room.previous[ticket.seat] = null;
     if (room.seats.every((value) => value === null)) room.emptySince = this.now();
     return true;
   }

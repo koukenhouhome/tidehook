@@ -3,7 +3,7 @@ import { decodeServer, VERSION, type ClientMessage, type ErrorReason } from '@ti
 import { createRoundView, type Round, type RoundView } from './round-view.ts';
 import { createServerClock } from './server-clock.ts';
 
-export type Notice = ErrorReason | 'DISCONNECTED';
+export type Notice = ErrorReason | 'DISCONNECTED' | 'ROOM_ENDED';
 type Pair = readonly [boolean, boolean];
 
 export interface Result {
@@ -22,7 +22,11 @@ export type LobbyState =
       readonly seat: 0 | 1;
       readonly occupied: Pair;
       readonly ready: Pair;
+      /** False for a player whose connection is lost but whose seat is still kept. */
+      readonly online: Pair;
       readonly synced: boolean;
+      /** This device has lost the server and is trying to get its seat back. */
+      readonly recovering?: true;
       readonly round?: Round;
       /** The last finished round, until the next one starts. */
       readonly result?: Result;
@@ -38,22 +42,40 @@ export interface ConnectionEvents {
   close(): void;
 }
 
-const probeEveryMs = 2000;
-const replyWithinMs = 10_000;
+/** Proves that a seat is ours. Keep it out of links and logs. */
+export interface Ticket {
+  readonly code: string;
+  readonly token: string;
+}
+export interface TicketStore {
+  load(): Ticket | undefined;
+  save(ticket: Ticket | undefined): void;
+}
 
-/** One player's way into a room. Each visit uses a fresh connection. */
+const probeEveryMs = 2000;
+const replyWithinMs = 4000;
+const connectWithinMs = 10_000;
+const retryEveryMs = 500;
+/** The server keeps a seat for 15 seconds from when it notices, which can be later than we do. */
+const recoverWithinMs = 20_000;
+
+/** One player's way into a room and, after a lost connection, back into the same seat. */
 export function createLobbyClient(options: {
   connect(events: ConnectionEvents): Connection;
   now(): number;
   onChange(state: LobbyState): void;
+  tickets: TicketStore;
 }) {
-  const { now } = options;
+  const { now, tickets } = options;
   let clock = createServerClock(now);
   let state: LobbyState = { phase: 'idle' };
   let connection: Connection | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let probeSentAt: number | undefined;
   let view: RoundView | undefined;
+  let ticket: Ticket | undefined;
+  /** When to stop trying to get the seat back. Undefined while all is well. */
+  let recoverUntil: number | undefined;
 
   function change(next: LobbyState) {
     state = next;
@@ -62,19 +84,41 @@ export function createLobbyClient(options: {
   function send(message: ClientMessage) {
     connection?.send(JSON.stringify(message));
   }
-  function end(notice?: Notice) {
-    const lastCode = state.phase === 'lobby' ? state.code : undefined;
+  function drop() {
     const closing = connection;
     connection = undefined;
-    view = undefined;
     clearTimeout(timer);
+    probeSentAt = undefined;
     closing?.close();
+  }
+  function end(notice?: Notice) {
+    const lastCode = notice === 'ROOM_ENDED' ? undefined : ticket?.code;
+    drop();
+    view = undefined;
+    ticket = undefined;
+    recoverUntil = undefined;
+    tickets.save(undefined);
     change({ phase: 'idle', ...(notice && { notice }), ...(lastCode && { lastCode }) });
   }
+
+  /** The connection failed. With a seat to return to, keep trying for a while. */
+  function lose() {
+    if (!ticket) return end('DISCONNECTED');
+    recoverUntil ??= now() + recoverWithinMs;
+    drop();
+    if (now() >= recoverUntil) return end('DISCONNECTED');
+    if (state.phase === 'lobby' && !state.recovering) change({ ...state, recovering: true });
+    timer = setTimeout(recover, retryEveryMs);
+  }
+  function recover() {
+    if (!ticket) return;
+    open({ version: VERSION, type: 'resume', ...ticket }, replyWithinMs);
+  }
+
   function probe() {
     clearTimeout(timer);
     probeSentAt = now();
-    timer = setTimeout(() => end('DISCONNECTED'), replyWithinMs);
+    timer = setTimeout(lose, replyWithinMs);
     send({ version: VERSION, type: 'ping', sentAt: probeSentAt });
   }
 
@@ -92,16 +136,30 @@ export function createLobbyClient(options: {
     if (!decoded.ok) return end(decoded.reason);
     const { message } = decoded;
     switch (message.type) {
-      case 'seat':
-        change({
-          phase: 'lobby',
-          code: message.code,
-          seat: message.seat,
-          occupied: [message.seat === 0, message.seat === 1],
-          ready: [false, false],
-          synced: false,
-        });
+      case 'seat': {
+        const { code, seat, token } = message;
+        ticket = { code, token };
+        tickets.save(ticket);
+        recoverUntil = undefined;
+        if (state.phase === 'lobby') {
+          // Back in our seat. What follows says whether the round is still on.
+          const next = { ...state, seat, synced: false };
+          delete next.recovering;
+          clock.reset();
+          change(next);
+        } else {
+          change({
+            phase: 'lobby',
+            code,
+            seat,
+            occupied: [seat === 0, seat === 1],
+            ready: [false, false],
+            online: [true, true],
+            synced: false,
+          });
+        }
         return probe();
+      }
       case 'pong':
         if (state.phase !== 'lobby' || message.sentAt !== probeSentAt) return;
         probeSentAt = undefined;
@@ -113,7 +171,7 @@ export function createLobbyClient(options: {
         return;
       case 'lobby': {
         if (state.phase !== 'lobby') return;
-        const { code, seat, synced } = state;
+        const { code, seat, synced, online } = state;
         const result = state.round ? resultOf(state.round) : state.result;
         view = undefined;
         // A lobby update after the start means that the round ended or a player left.
@@ -125,12 +183,18 @@ export function createLobbyClient(options: {
           synced,
           occupied,
           ready,
+          online,
           ...(result && { result }),
         });
       }
+      case 'presence':
+        if (state.phase === 'lobby') change({ ...state, online: message.online });
+        return;
       case 'start': {
         if (state.phase !== 'lobby') return;
         const { level, layout, round, goal, phases, speed, startsAt } = message;
+        // Our own round, still on after a short absence: keep what is on the screen.
+        if (view && state.round?.round === round) return;
         try {
           getLevelInfo(level, layout);
         } catch {
@@ -166,16 +230,13 @@ export function createLobbyClient(options: {
           view?.refuse();
           return;
         }
-        return end(message.reason);
+        // While recovering, a missing room has ended or its server was restarted.
+        return end(ticket && message.reason === 'ROOM_GONE' ? 'ROOM_ENDED' : message.reason);
     }
   }
 
-  function enter(request: ClientMessage) {
-    if (state.phase !== 'idle') return;
-    clock = createServerClock(now);
-    probeSentAt = undefined;
-    change({ phase: 'connecting' });
-    timer = setTimeout(() => end('DISCONNECTED'), replyWithinMs);
+  function open(request: ClientMessage, withinMs: number) {
+    timer = setTimeout(lose, withinMs);
     // Events from a connection that was already given up must not touch a newer one.
     const ifCurrent =
       <T extends unknown[]>(handle: (...args: T) => void) =>
@@ -185,9 +246,15 @@ export function createLobbyClient(options: {
     const opened: Connection = options.connect({
       open: ifCurrent(() => send(request)),
       message: ifCurrent(receive),
-      close: ifCurrent(() => end('DISCONNECTED')),
+      close: ifCurrent(lose),
     });
     connection = opened;
+  }
+  function enter(request: ClientMessage) {
+    if (state.phase !== 'idle') return;
+    clock = createServerClock(now);
+    change({ phase: 'connecting' });
+    open(request, connectWithinMs);
   }
 
   return {
@@ -196,9 +263,21 @@ export function createLobbyClient(options: {
     },
     create: () => enter({ version: VERSION, type: 'create' }),
     join: (code: string) => enter({ version: VERSION, type: 'join', code }),
+    /** After the page was loaded again: return to the seat that it had, if any. */
+    restore() {
+      const saved = tickets.load();
+      if (!saved || state.phase !== 'idle') return;
+      ticket = saved;
+      enter({ version: VERSION, type: 'resume', ...saved });
+    },
     setReady(ready: boolean) {
-      if (state.phase !== 'lobby' || state.round || (ready && !state.synced)) return;
+      if (state.phase !== 'lobby' || state.round || state.recovering) return;
+      if (ready && !state.synced) return;
       send({ version: VERSION, type: 'ready', ready });
+    },
+    shoot(): boolean {
+      if (state.phase !== 'lobby' || state.recovering) return false;
+      return view?.shoot() ?? false;
     },
     leave() {
       if (state.phase === 'idle') return;
@@ -208,6 +287,11 @@ export function createLobbyClient(options: {
     /** The device may have slept, which can stop its clock. Measure again. */
     resync() {
       if (state.phase !== 'lobby') return;
+      if (state.recovering) {
+        // Do not wait for a timer that may have been slowed down in the background.
+        drop();
+        return recover();
+      }
       clock.reset();
       if (state.synced) change({ ...state, synced: false });
       probe();

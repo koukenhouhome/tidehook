@@ -95,11 +95,11 @@ it('creates one identical round for repeated ready messages', () => {
   expect(host.last()).toMatchObject({ type: 'error', reason: 'INVALID_STATE' });
 });
 
-it('voids the round when a player disconnects, then starts the next one', () => {
+it('voids the round when a player leaves, then starts the next one', () => {
   const { host, guest } = pair();
   host.ready();
   guest.ready();
-  guest.session.disconnect();
+  guest.say({ version, type: 'leave' });
   guest.session.disconnect();
   expect(host.last()).toMatchObject({ occupied: [true, false], ready: [false, false] });
   const back = player('b');
@@ -114,7 +114,7 @@ it('voids the round when a player disconnects, then starts the next one', () => 
 it('lets a player return to an empty room by code', () => {
   const host = player('a');
   host.say({ version, type: 'create' });
-  host.session.disconnect();
+  host.say({ version, type: 'leave' });
   const back = player('a');
   back.say({ version, type: 'join', code: host.code() });
   expect(back.last()).toMatchObject({ type: 'lobby', occupied: [true, false] });

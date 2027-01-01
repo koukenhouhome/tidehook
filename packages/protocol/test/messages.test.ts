@@ -28,6 +28,7 @@ const delta = { version, type: 'delta', round, from: 1, tick: 2, changes: { scor
 const replies: ServerMessage[] = [
   { version, type: 'seat', code, token, seat: 0 },
   { version, type: 'lobby', occupied: [true, false], ready: [false, false] },
+  { version, type: 'presence', online: [true, false] },
   { version, type: 'pong', sentAt: 1, serverTime: 2 },
   {
     version,
