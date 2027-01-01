@@ -136,10 +136,43 @@ it('refuses a wrong, used or foreign token and an unknown room', () => {
   expect(reason({ code: code === 'AAAAAA' ? 'BBBBBB' : 'AAAAAA', token })).toBe('ROOM_GONE');
   const back = resume({ code, token });
   expect(back.last('error')).toBeUndefined();
+  back.say({ version, type: 'ping', sentAt: 1 });
   expect(reason({ code, token })).toBe('SEAT_EXPIRED');
   // The real players are not disturbed by any of this.
   expect(back.closed).toBe(false);
   expect(host.last('presence')).toMatchObject({ online: [true, true] });
+});
+
+it('accepts the old token again when the new ticket was lost on its way', () => {
+  const { guest } = play();
+  const old = ticketOf(guest);
+  guest.session.disconnect();
+  for (let i = 0; i < 3; i++) {
+    // The reply never reaches the player, who only has the old token to try again with.
+    const lost = resume(old);
+    expect(ticketOf(lost).seat).toBe(1);
+    lost.session.disconnect();
+    run(1000);
+  }
+  const back = resume(old);
+  back.say({ version, type: 'ping', sentAt: 1 });
+  expect(resume(old).last('error')).toMatchObject({ reason: 'SEAT_EXPIRED' });
+  back.session.disconnect();
+  expect(ticketOf(resume(ticketOf(back))).seat).toBe(1);
+});
+
+it('limits guesses with resume like guesses with join, but never a real return', () => {
+  const { guest } = play();
+  const { code, token } = ticketOf(guest);
+  guest.session.disconnect();
+  const reasons = Array.from(
+    { length: 20 },
+    () => resume({ code, token: 'x'.repeat(43) }).last('error')!.reason,
+  );
+  // One of the twelve tries was the join that made this pair.
+  expect(reasons.filter((reason) => reason === 'SEAT_EXPIRED')).toHaveLength(11);
+  expect(reasons.at(-1)).toBe('RATE_LIMITED');
+  expect(ticketOf(resume({ code, token })).seat).toBe(1);
 });
 
 it('lets the newer connection take over at once and ignores the old one', () => {

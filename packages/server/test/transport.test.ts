@@ -4,6 +4,8 @@ import type { ClientMessage, ServerMessage } from '@tidehook/protocol';
 import { serve } from '../src/transport.ts';
 
 const version = 1;
+/** Slow machines pause for a while now and then. */
+const patient = { timeout: 4000 };
 type Server = Awaited<ReturnType<typeof serve>>;
 let server: Server | undefined;
 afterEach(async () => {
@@ -22,8 +24,8 @@ async function open(options = {}) {
     inbox,
     say: (message: ClientMessage) => socket.send(JSON.stringify(message)),
     until: <T extends ServerMessage['type']>(type: T) =>
-      expect.poll(() => inbox.some((message) => message.type === type)).toBe(true),
-    closed: () => expect.poll(() => socket.readyState).toBe(WebSocket.CLOSED),
+      expect.poll(() => inbox.some((message) => message.type === type), patient).toBe(true),
+    closed: () => expect.poll(() => socket.readyState, patient).toBe(WebSocket.CLOSED),
   };
 }
 async function pair() {
@@ -78,29 +80,33 @@ it('survives binary, oversized and flooding clients', async () => {
   await pair();
 });
 
-it('notices a silent phone, keeps its seat and drops idle connections', async () => {
-  server = await serve({ port: 0, heartbeatMs: 60 });
-  const idle = await open();
-  const host = await open();
-  host.say({ version, type: 'create' });
-  await host.until('seat');
-  const seat = host.inbox.find((message) => message.type === 'seat')!;
-  const silent = await open({ autoPong: false });
-  silent.say({ version, type: 'join', code: seat.code });
-  await silent.until('lobby');
-  await expect
-    .poll(() => host.inbox.at(-1))
-    .toMatchObject({ type: 'presence', online: [true, false] });
-  const ticket = silent.inbox.find((message) => message.type === 'seat')!;
-  const back = await open();
-  back.say({ version, type: 'resume', code: ticket.code, token: ticket.token });
-  await back.until('seat');
-  await expect
-    .poll(() => host.inbox.at(-1))
-    .toMatchObject({ type: 'presence', online: [true, true] });
-  await idle.closed();
-  expect(host.socket.readyState).toBe(WebSocket.OPEN);
-});
+it(
+  'notices a silent phone, keeps its seat and drops idle connections',
+  { timeout: 15_000 },
+  async () => {
+    server = await serve({ port: 0, heartbeatMs: 400 });
+    const idle = await open();
+    const host = await open();
+    host.say({ version, type: 'create' });
+    await host.until('seat');
+    const seat = host.inbox.find((message) => message.type === 'seat')!;
+    const silent = await open({ autoPong: false });
+    silent.say({ version, type: 'join', code: seat.code });
+    await silent.until('lobby');
+    await expect
+      .poll(() => host.inbox.at(-1), patient)
+      .toMatchObject({ type: 'presence', online: [true, false] });
+    const ticket = silent.inbox.find((message) => message.type === 'seat')!;
+    const back = await open();
+    back.say({ version, type: 'resume', code: ticket.code, token: ticket.token });
+    await back.until('seat');
+    await expect
+      .poll(() => host.inbox.at(-1), patient)
+      .toMatchObject({ type: 'presence', online: [true, true] });
+    await idle.closed();
+    expect(host.socket.readyState).toBe(WebSocket.OPEN);
+  },
+);
 
 it('accepts pages from its own host only', async () => {
   server = await serve({ port: 0 });

@@ -86,7 +86,7 @@ export class Lobby {
 
     const resume = (code: string, token: string) => {
       this.expireHolds();
-      const admission = this.rooms.renew(code, token);
+      const admission = this.rooms.renew(source, code, token);
       if (admission.type === 'error') return fail(admission.reason);
       const before = this.tables.get(code)?.seats[admission.seat]?.peer;
       const table = sit(admission);
@@ -129,6 +129,8 @@ export class Lobby {
           return;
         }
         const { message } = decoded;
+        // Whoever speaks on a connection has received the ticket that was sent on it.
+        if (ticket) this.rooms.confirm(ticket);
         switch (message.type) {
           case 'ping':
             peer.send({
