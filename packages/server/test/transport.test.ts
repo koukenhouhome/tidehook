@@ -79,6 +79,17 @@ it('frees the seat of a silent phone and drops idle connections', async () => {
   expect(host.socket.readyState).toBe(WebSocket.OPEN);
 });
 
+it('accepts pages from its own host only', async () => {
+  server = await serve({ port: 0 });
+  const url = `ws://127.0.0.1:${server.port}/ws`;
+  await open({ origin: `http://127.0.0.1:${server.port}` });
+  for (const origin of ['https://evil.example', 'null']) {
+    const socket = new WebSocket(url, { origin });
+    const error = await new Promise<Error>((resolve) => socket.once('error', resolve));
+    expect(error.message).toContain('401');
+  }
+});
+
 it('reports a port that is already in use', async () => {
   server = await serve({ port: 0 });
   await expect(serve({ port: server.port })).rejects.toThrow('EADDRINUSE');

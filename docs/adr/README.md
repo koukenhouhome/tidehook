@@ -23,7 +23,7 @@
 | [0005](0005-typescript-npm-workspaces-node-24.md)   | TypeScript 单仓多包，npm workspaces 和 Node 24；原型冻结在 `prototype/`；游戏框架在试验后再定                              | 已接受 | 2026-12-19 |
 | [0006](0006-line-first.md)                          | 日本 LINE MINI App 优先，四阶段验收与平台边界                                                                              | 已接受 | 2026-12-26 |
 | [0007](0007-room-deployment.md)                     | 日本区单进程常驻房间与恢复边界                                                                                             | 已接受 | 2026-12-26 |
-| [0008](0008-ws-room-server.md)                      | 房间服务用 ws 库自建，不用 Colyseus                                                                                        | 提议   | 2027-01-01 |
+| [0008](0008-ws-room-server.md)                      | 房间服务用 ws 库自建，不用 Colyseus                                                                                        | 已接受 | 2027-01-01 |
 
 ## 尚未决定
 

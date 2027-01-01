@@ -1,3 +1,4 @@
+import type { IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Lobby, type Session } from './lobby.ts';
@@ -14,6 +15,14 @@ const maxMessagesPerSecond = 40;
 // The largest client message is a resume, well under 1 KiB.
 const maxPayload = 1024;
 
+/**
+ * Browsers name the page that opens a socket. Other sites must not use their visitors to fill our
+ * rooms, so that page has to come from the host it connects to. Other clients send no origin.
+ */
+function isSameOrigin({ headers: { origin, host } }: IncomingMessage): boolean {
+  return origin === undefined || (URL.canParse(origin) && new URL(origin).host === host);
+}
+
 /** Serve the lobby on `/ws`. TLS ends at the gateway in front of this process (ADR 0007). */
 export async function serve({
   host = '127.0.0.1',
@@ -21,7 +30,13 @@ export async function serve({
   heartbeatMs = 10_000,
 }: Options = {}) {
   const lobby = new Lobby();
-  const server = new WebSocketServer({ host, port, path: '/ws', maxPayload });
+  const server = new WebSocketServer({
+    host,
+    port,
+    path: '/ws',
+    maxPayload,
+    verifyClient: ({ req }: { req: IncomingMessage }) => isSameOrigin(req),
+  });
   const live = new Map<WebSocket, { session: Session; answered: boolean; idle: boolean }>();
 
   server.on('connection', (socket, request) => {

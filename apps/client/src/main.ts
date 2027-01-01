@@ -1,5 +1,4 @@
 import './style.css';
-import { CODE_ALPHABET } from '@tidehook/protocol';
 import {
   languages,
   readPreferences,
@@ -10,6 +9,7 @@ import {
 } from '../../settings-preview/src/preferences.ts';
 import { createLobbyClient, type LobbyState } from './lobby-client.ts';
 import { messages, noticeText } from './messages.ts';
+import { parseRoomCode } from './room-code.ts';
 import { hookAngles } from './swing.ts';
 
 const find = <T extends Element>(selector: string) => document.querySelector<T>(selector)!;
@@ -125,10 +125,9 @@ function draw() {
 find('#create').addEventListener('click', () => client.create());
 find('#join').addEventListener('submit', (event) => {
   event.preventDefault();
-  const value = code.value.trim().toUpperCase();
-  const valid = value.length === 6 && [...value].every((letter) => CODE_ALPHABET.includes(letter));
-  codeError.textContent = valid ? '' : messages[preferences.language].invalidCode;
-  if (valid) client.join(value);
+  const value = parseRoomCode(code.value);
+  codeError.textContent = value ? '' : messages[preferences.language].invalidCode;
+  if (value) client.join(value);
   else code.focus();
 });
 code.addEventListener('input', () => {

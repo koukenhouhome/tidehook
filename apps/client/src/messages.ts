@@ -31,7 +31,8 @@ const ja = {
   notices: {
     DISCONNECTED: '接続が切れました。同じコードでもう一度参加できます。',
     UNSUPPORTED_VERSION: 'ゲームが更新されました。ページを再読み込みしてください。',
-    ROOM_FULL: 'このルームは満員です。',
+    ROOM_FULL:
+      'このルームは満員です。接続が切れた直後の場合は、20秒ほど待ってからもう一度お試しください。',
     ROOM_GONE: 'ルームが見つかりません。コードを確認してください。',
     RATE_LIMITED: '操作が多すぎます。1分ほど待ってからお試しください。',
     BUSY: '現在混み合っています。しばらくしてからお試しください。',
@@ -69,7 +70,7 @@ const zh: typeof ja = {
   notices: {
     DISCONNECTED: '连接已断开。可以用原来的房间码重新加入。',
     UNSUPPORTED_VERSION: '游戏已更新，请刷新页面。',
-    ROOM_FULL: '这个房间已经满了。',
+    ROOM_FULL: '这个房间已经满了。如果你刚刚断线，请等 20 秒左右再试。',
     ROOM_GONE: '找不到这个房间，请核对房间码。',
     RATE_LIMITED: '操作太频繁，请过一分钟再试。',
     BUSY: '现在人比较多，请稍后再试。',
@@ -107,7 +108,7 @@ const en: typeof ja = {
   notices: {
     DISCONNECTED: 'Connection lost. You can rejoin with the same code.',
     UNSUPPORTED_VERSION: 'The game was updated. Reload this page.',
-    ROOM_FULL: 'This room is full.',
+    ROOM_FULL: 'This room is full. If you were just disconnected, try again in about 20 seconds.',
     ROOM_GONE: 'Room not found. Check the code.',
     RATE_LIMITED: 'Too many attempts. Try again in a minute.',
     BUSY: 'The server is busy. Try again later.',
