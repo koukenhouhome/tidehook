@@ -340,7 +340,7 @@ it('stops the round when a player leaves', () => {
   ]);
 });
 
-describe('the experimental rewind', () => {
+describe('the rewind of a late shot', () => {
   /** The angle at which a shot flies when it arrives this late. */
   function angleOf(age: number, maxRewindMs?: number, at = 1000) {
     const wire: ServerMessage[] = [];
@@ -359,9 +359,10 @@ describe('the experimental rewind', () => {
     return update.changes.hooks![0].a;
   }
 
-  it('is off unless asked for', () => {
-    expect(angleOf(90)).toBe(angleOf(0));
-    expect(angleOf(90)).not.toBe(angleOf(90, 100));
+  it('reaches back 100 ms by default and can be switched off', () => {
+    expect(angleOf(300)).toBe(angleOf(300, 100));
+    expect(angleOf(90)).not.toBe(angleOf(90, 0));
+    expect(angleOf(90, 0)).toBe(angleOf(0, 0));
   });
 
   it('aims where the hook was, up to the limit', () => {

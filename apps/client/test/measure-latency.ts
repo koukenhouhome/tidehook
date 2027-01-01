@@ -1,6 +1,6 @@
 // npm run measure:latency [-- <rounds>]
 // Prints how often a shot catches what the player aimed at, for each network delay, with and
-// without the experimental rewind (#64). The same number of rounds always gives the same table.
+// without the rewind of late shots (#64). The same number of rounds always gives the same table.
 import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { measure, type Conditions } from './latency.ts';

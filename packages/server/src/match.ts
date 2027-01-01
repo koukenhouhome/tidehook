@@ -25,6 +25,8 @@ const maxShotAgeMs = 500;
 /** Room for the error of the client's clock estimate. */
 const maxShotLeadMs = 100;
 const ticksPerUpdate = 3; // 20 updates a second
+/** How far back a late shot may be aimed. Measured in docs/latency-report.md (#64). */
+const defaultMaxRewindMs = 100;
 
 /** One round, run only by the server. Every message goes to both players. */
 export class Match {
@@ -49,8 +51,8 @@ export class Match {
     startsAt: number;
     broadcast(message: ServerMessage): void;
     /**
-     * Experimental, off by default (#64): aim a shot by where its own hook was when the player
-     * fired, at most this long ago. Items, scores and the other hook are never rewound.
+     * A shot is aimed by where its own hook was when the player fired, at most this long ago.
+     * Items, scores and the other hook are never rewound. Zero aims by the time of arrival.
      */
     maxRewindMs?: number;
   }) {
@@ -58,7 +60,9 @@ export class Match {
     this.levelId = options.level;
     this.startsAt = options.startsAt;
     this.broadcast = options.broadcast;
-    this.maxRewindTicks = Math.floor(((options.maxRewindMs ?? 0) * LOCAL_TICK_RATE) / 1000);
+    this.maxRewindTicks = Math.floor(
+      ((options.maxRewindMs ?? defaultMaxRewindMs) * LOCAL_TICK_RATE) / 1000,
+    );
     this.game = initLevel(options.level);
     const { version: layout, medals } = getLevelInfo(options.level);
     const [left, right] = this.game.hooks;

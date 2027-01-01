@@ -8,6 +8,12 @@ it('repeats exactly for the same conditions', () => {
   expect(measure(conditions)).toEqual(measure(conditions));
 });
 
+it('catches what the player aimed at despite a 100 ms round trip', () => {
+  const conditions = { trip: 100, jitter: 30, rounds };
+  expect(measure({ ...conditions, maxRewindMs: 100 }).aimedItemCaught).toBeGreaterThan(88);
+  expect(measure({ ...conditions, maxRewindMs: 0 }).aimedItemCaught).toBeLessThan(65);
+});
+
 it('catches what the player aimed at when there is no delay', () => {
   const { refused, ignored, sameFirstHit, offsetP90 } = measure({
     trip: 0,
