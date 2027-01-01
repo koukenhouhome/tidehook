@@ -52,6 +52,13 @@
           <li><b></b><span></span></li>
           <li><b></b><span></span></li>
         </ol>
+        <div id="voyage">
+          <div id="length" role="group">
+            <button type="button" data-length="3"></button>
+            <button type="button" data-length="10"></button>
+          </div>
+          <ol id="progress"></ol>
+        </div>
         <p id="result" hidden></p>
         <p id="status" role="status"></p>
         <div class="actions">
@@ -62,9 +69,10 @@
 
       <section id="play" hidden>
         <div class="hud">
+          <span id="level"></span>
           <span id="time"></span>
           <span id="score"></span>
-          <button id="quit" type="button" data-text="leave"></button>
+          <button id="quit" type="button" data-text="quit"></button>
         </div>
         <div class="stage">
           <canvas id="scene" width="1280" height="720" tabindex="-1"></canvas>

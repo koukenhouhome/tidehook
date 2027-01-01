@@ -1,16 +1,24 @@
-import { getLevelInfo } from '@tidehook/core';
-import { decodeServer, VERSION, type ClientMessage, type ErrorReason } from '@tidehook/protocol';
+import { getLevelInfo, medalFor, type RoundMedal } from '@tidehook/core';
+import {
+  decodeServer,
+  VERSION,
+  type ClientMessage,
+  type ErrorReason,
+  type ServerMessage,
+} from '@tidehook/protocol';
 import { createRoundView, type Round, type RoundView } from './round-view.ts';
 import { createServerClock } from './server-clock.ts';
 
 export type Notice = ErrorReason | 'DISCONNECTED' | 'ROOM_ENDED';
 type Pair = readonly [boolean, boolean];
 
+export type Voyage = Omit<Extract<ServerMessage, { type: 'voyage' }>, 'type' | 'version'>;
+
 export interface Result {
-  readonly round: number;
+  readonly level: number;
   readonly score: number;
   readonly goal: number;
-  readonly medal: 'gold' | 'silver' | 'bronze' | null;
+  readonly medal: RoundMedal | null;
 }
 
 export type LobbyState =
@@ -27,6 +35,7 @@ export type LobbyState =
       readonly synced: boolean;
       /** This device has lost the server and is trying to get its seat back. */
       readonly recovering?: true;
+      readonly voyage: Voyage;
       readonly round?: Round;
       /** The last finished round, until the next one starts. */
       readonly result?: Result;
@@ -122,13 +131,12 @@ export function createLobbyClient(options: {
     send({ version: VERSION, type: 'ping', sentAt: probeSentAt });
   }
 
-  function resultOf({ round, level, layout }: Round): Result | undefined {
+  function resultOf({ level, layout }: Round): Result | undefined {
     const last = view?.frame();
     if (last?.mode !== 'done') return undefined;
     const { score } = last;
     const { medals } = getLevelInfo(level, layout);
-    const medal = (['gold', 'silver', 'bronze'] as const).find((name) => score >= medals[name]);
-    return { round, score, goal: medals.bronze, medal: medal ?? null };
+    return { level, score, goal: medals.bronze, medal: medalFor(medals, score) };
   }
 
   function receive(wire: string) {
@@ -156,6 +164,8 @@ export function createLobbyClient(options: {
             ready: [false, false],
             online: [true, true],
             synced: false,
+            // The real one follows right behind.
+            voyage: { length: 3, level: 1, results: [], finished: false },
           });
         }
         return probe();
@@ -171,7 +181,7 @@ export function createLobbyClient(options: {
         return;
       case 'lobby': {
         if (state.phase !== 'lobby') return;
-        const { code, seat, synced, online } = state;
+        const { code, seat, synced, online, voyage } = state;
         const result = state.round ? resultOf(state.round) : state.result;
         view = undefined;
         // A lobby update after the start means that the round ended or a player left.
@@ -184,8 +194,14 @@ export function createLobbyClient(options: {
           occupied,
           ready,
           online,
+          voyage,
           ...(result && { result }),
         });
+      }
+      case 'voyage': {
+        if (state.phase !== 'lobby') return;
+        const { length, level, results, finished } = message;
+        return change({ ...state, voyage: { length, level, results, finished } });
       }
       case 'presence':
         if (state.phase === 'lobby') change({ ...state, online: message.online });
@@ -274,6 +290,11 @@ export function createLobbyClient(options: {
       if (state.phase !== 'lobby' || state.round || state.recovering) return;
       if (ready && !state.synced) return;
       send({ version: VERSION, type: 'ready', ready });
+    },
+    /** Only the left player may do this, and not in the middle of a voyage. */
+    setLength(length: Voyage['length']) {
+      if (state.phase !== 'lobby' || state.round || state.recovering) return;
+      send({ version: VERSION, type: 'configure', length });
     },
     shoot(): boolean {
       if (state.phase !== 'lobby' || state.recovering) return false;

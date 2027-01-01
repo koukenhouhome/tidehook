@@ -16,6 +16,7 @@ const requests: ClientMessage[] = [
   { version, type: 'join', code },
   { version, type: 'leave' },
   { version, type: 'resume', code, token },
+  { version, type: 'configure', length: 10 },
   { version, type: 'ready', ready: true },
   { version, type: 'ping', sentAt: 0 },
   fire,
@@ -29,6 +30,14 @@ const replies: ServerMessage[] = [
   { version, type: 'seat', code, token, seat: 0 },
   { version, type: 'lobby', occupied: [true, false], ready: [false, false] },
   { version, type: 'presence', online: [true, false] },
+  {
+    version,
+    type: 'voyage',
+    length: 3,
+    level: 2,
+    finished: false,
+    results: [{ level: 1, score: 2210, goal: 2200, medal: 'bronze', jointLifts: 1 }],
+  },
   { version, type: 'pong', sentAt: 1, serverTime: 2 },
   {
     version,
@@ -73,6 +82,7 @@ it('never dispatches malformed input', () => {
       { ...fire, round: undefined },
       ...[0, -1, 0.5, 2 ** 32, '1', null].map((seq) => ({ ...fire, seq })),
       { type: 'join', version, code: 'IO1234' },
+      { type: 'configure', version, length: 4 },
     ].map((m) => JSON.stringify(m)),
   ]) {
     const r = decodeClient(wire);

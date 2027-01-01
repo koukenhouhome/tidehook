@@ -1,7 +1,7 @@
 import type { SwingSpeed } from './aiming.ts';
 import { getLevelInfo, initLevel } from './level.ts';
 import { stepLocalRound, type LocalRoundAction } from './local-round.ts';
-import type { RoundMedal } from './round-result.ts';
+import { medalFor, type RoundMedal } from './round-result.ts';
 
 export interface VoyageResult {
   readonly levelId: number;
@@ -22,16 +22,11 @@ export function createLocalVoyage(lastLevel: 3 | 10 = 3, initialSpeed: SwingSpee
   function result(): VoyageResult | undefined {
     if (game.mode !== 'done') return undefined;
     const { score } = game;
-    const { bronze, silver, gold } = level.medals;
-    let medal: RoundMedal | null = null;
-    if (score >= gold) medal = 'gold';
-    else if (score >= silver) medal = 'silver';
-    else if (score >= bronze) medal = 'bronze';
     return {
       levelId,
       score,
-      goal: bronze,
-      medal,
+      goal: level.medals.bronze,
+      medal: medalFor(level.medals, score),
       jointLifts: game.jointLifts ?? Number(game.paired),
     };
   }

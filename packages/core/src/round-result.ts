@@ -15,10 +15,14 @@ export interface FirstRoundResult {
   readonly players: readonly [PlayerRoundStats, PlayerRoundStats];
 }
 
-function firstLevelMedal(score: number): RoundMedal | null {
-  if (score >= firstLevel.medals.gold) return 'gold';
-  if (score >= firstLevel.medals.silver) return 'silver';
-  if (score >= firstLevel.medals.bronze) return 'bronze';
+/** The best medal that a score earns, or null below the quota. */
+export function medalFor(
+  medals: Readonly<Record<RoundMedal, number>>,
+  score: number,
+): RoundMedal | null {
+  if (score >= medals.gold) return 'gold';
+  if (score >= medals.silver) return 'silver';
+  if (score >= medals.bronze) return 'bronze';
   return null;
 }
 
@@ -29,7 +33,7 @@ export function getFirstRoundResult(game: Readonly<Game>): FirstRoundResult | un
   return {
     score: game.score,
     goal: firstLevel.medals.bronze,
-    medal: firstLevelMedal(game.score),
+    medal: medalFor(firstLevel.medals, game.score),
     jointLifts: game.paired ? 1 : 0,
     players: [
       { shots: left.shots, hits: left.hits },

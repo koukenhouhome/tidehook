@@ -143,6 +143,70 @@ button:disabled {
 #seats li:last-child b {
   color: #ff9956;
 }
+#voyage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+#length {
+  display: flex;
+}
+#length button {
+  border-radius: 0;
+  color: #bee0e4;
+}
+#length button:first-child {
+  border-radius: 10px 0 0 10px;
+}
+#length button:last-child {
+  border-radius: 0 10px 10px 0;
+  border-left: 0;
+}
+#length button[aria-pressed='true'] {
+  background: #14505a;
+  color: #8cffe1;
+  opacity: 1;
+}
+#progress {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#progress li {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid #315565;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 700;
+  color: #9dbdc2;
+}
+#progress li[aria-current] {
+  border-color: #66ecdf;
+  color: #fff;
+}
+#progress li[data-medal='bronze'] {
+  background: #a8632f;
+  border-color: #d08a52;
+  color: #fff;
+}
+#progress li[data-medal='silver'] {
+  background: #c3ced3;
+  border-color: #eef5f7;
+  color: #1a2b33;
+}
+#progress li[data-medal='gold'] {
+  background: #ffc743;
+  border-color: #ffe9a6;
+  color: #3b2703;
+}
 #status,
 #result,
 #hint {
@@ -178,6 +242,8 @@ body.playing main {
   align-items: center;
   gap: 16px;
   min-height: 44px;
+  /* The size of the game assumes that this stays one line. */
+  white-space: nowrap;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: #ffe4b5;
@@ -222,7 +288,36 @@ body.playing main {
   main {
     width: min(100%, 680px);
   }
+  .hud {
+    gap: 12px;
+    font-size: 15px;
+  }
   #room .code {
     margin: 0;
+  }
+  .code output {
+    font-size: 24px;
+  }
+  #seats li {
+    padding: 4px 14px;
+  }
+  #voyage {
+    margin-top: 6px;
+  }
+  #status,
+  #result {
+    margin: 6px 0;
+  }
+  #result {
+    padding: 5px 14px;
+  }
+}
+@media (max-width: 480px) {
+  .hud {
+    gap: 8px;
+    font-size: 13px;
+  }
+  .hud button {
+    padding: 0 10px;
   }
 }

@@ -49,13 +49,28 @@ export function createScene(canvas: HTMLCanvasElement) {
       for (const [side, hook] of game.hooks.entries()) {
         const tip = tips[side]!;
         if (game.guide && hook.s === 'aim') {
-          const { dist } = cast(game, hook);
+          const hit = cast(game, hook);
+          // A drill goes on through the first rock.
+          const through = game.drill && game.items[hit.id]?.k === 'rock';
+          const { dist } = through ? cast(game, hook, hit.id) : hit;
           context.strokeStyle = '#9be8ed8c';
           context.lineWidth = 2;
           context.beginPath();
           context.moveTo(hook.x, pivotY);
           context.lineTo(hook.x + Math.sin(hook.a) * dist, pivotY + Math.cos(hook.a) * dist);
           context.stroke();
+          if (through) {
+            context.fillStyle = '#ffe093';
+            context.beginPath();
+            context.arc(
+              hook.x + Math.sin(hook.a) * hit.dist,
+              pivotY + Math.cos(hook.a) * hit.dist,
+              6,
+              0,
+              Math.PI * 2,
+            );
+            context.fill();
+          }
         }
         drawRig(context, textures, side, hook, tip.x, tip.y, time, reduced);
         text(side === seat ? labels.you : labels.partner, hook.x, 30, colors[side]!, 26);

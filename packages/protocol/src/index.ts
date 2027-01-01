@@ -59,11 +59,13 @@ const state = z.strictObject({
     .max(256)
     .refine((items) => new Set(items.map((i) => i.id)).size === items.length),
 });
+const length = z.literal([3, 10]);
 const client = z.discriminatedUnion('type', [
   z.strictObject({ ...base, type: z.literal('create') }),
   z.strictObject({ ...base, type: z.literal('join'), code }),
   z.strictObject({ ...base, type: z.literal('leave') }),
   z.strictObject({ ...base, type: z.literal('resume'), code, token }),
+  z.strictObject({ ...base, type: z.literal('configure'), length }),
   z.strictObject({ ...base, type: z.literal('ready'), ready: z.boolean() }),
   z.strictObject({ ...base, type: z.literal('ping'), sentAt: clock }),
   z.strictObject({ ...inRound, type: z.literal('fire'), seq, serverTime: clock }),
@@ -86,6 +88,25 @@ const server = z
     z.strictObject({ ...base, type: z.literal('lobby'), occupied: ready, ready }),
     // Whose connection is up. Unlike `lobby`, this also arrives during a round and does not end it.
     z.strictObject({ ...base, type: z.literal('presence'), online: ready }),
+    // `level` is the one to play next; after the last it stays there and `finished` is true.
+    z.strictObject({
+      ...base,
+      type: z.literal('voyage'),
+      length,
+      level,
+      finished: z.boolean(),
+      results: z
+        .array(
+          z.strictObject({
+            level,
+            score: count,
+            goal: id,
+            medal: z.enum(['bronze', 'silver', 'gold']),
+            jointLifts: count,
+          }),
+        )
+        .max(10),
+    }),
     z.strictObject({ ...base, type: z.literal('pong'), sentAt: clock, serverTime: clock }),
     z.strictObject({
       ...inRound,
