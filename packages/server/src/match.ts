@@ -4,6 +4,7 @@ import {
   initLevel,
   LOCAL_TICK_RATE,
   step,
+  swingBy,
   type Game,
   type SwingSpeed,
 } from '@tidehook/core';
@@ -24,6 +25,8 @@ const maxShotAgeMs = 500;
 /** Room for the error of the client's clock estimate. */
 const maxShotLeadMs = 100;
 const ticksPerUpdate = 3; // 20 updates a second
+/** How far back a late shot may be aimed. Measured in docs/latency-report.md (#64). */
+const defaultMaxRewindMs = 100;
 
 /** One round, run only by the server. Every message goes to both players. */
 export class Match {
@@ -34,6 +37,9 @@ export class Match {
   private readonly game: Game;
   private readonly lastSeq: [number, number] = [0, 0];
   private readonly broadcast: (message: ServerMessage) => void;
+  private readonly maxRewindTicks: number;
+  /** The tick at which each hook last started to swing. */
+  private readonly aimingSince: [number, number] = [0, 0];
   private tick = 0;
   private events = 0;
   /** The state both players have, by field. Updates and resyncs are relative to it. */
@@ -44,11 +50,19 @@ export class Match {
     level: number;
     startsAt: number;
     broadcast(message: ServerMessage): void;
+    /**
+     * A shot is aimed by where its own hook was when the player fired, at most this long ago.
+     * Items, scores and the other hook are never rewound. Zero aims by the time of arrival.
+     */
+    maxRewindMs?: number;
   }) {
     this.round = options.round;
     this.levelId = options.level;
     this.startsAt = options.startsAt;
     this.broadcast = options.broadcast;
+    this.maxRewindTicks = Math.floor(
+      ((options.maxRewindMs ?? defaultMaxRewindMs) * LOCAL_TICK_RATE) / 1000,
+    );
     this.game = initLevel(options.level);
     const { version: layout, medals } = getLevelInfo(options.level);
     const [left, right] = this.game.hooks;
@@ -91,7 +105,7 @@ export class Match {
    * so a late or busy timer never slows the round down.
    */
   advance(now: number) {
-    const due = Math.floor(((now - this.startsAt) * LOCAL_TICK_RATE) / 1000);
+    const due = this.tickAt(now);
     while (this.tick < due && !this.done) this.runTick();
     if (this.done) return;
     const period = (tick: number) => Math.floor(tick / ticksPerUpdate);
@@ -107,14 +121,32 @@ export class Match {
     if (age > maxShotAgeMs || age < -maxShotLeadMs) return 'STALE_INPUT';
     this.advance(now);
     if (this.done) return 'INVALID_STATE';
+    this.rewindAim(seat, shot.serverTime);
     // Pressing while the hook is out is normal play and simply does nothing.
     if (fire(this.game, seat)) this.announce({ kind: 'fire', seat });
     return undefined;
   }
 
+  /** The last tick that is complete at a server time. Clients show this one, too. */
+  private tickAt(time: number) {
+    return Math.floor(((time - this.startsAt) * LOCAL_TICK_RATE) / 1000);
+  }
+
+  private rewindAim(seat: 0 | 1, firedAt: number) {
+    const hook = this.game.hooks[seat];
+    if (this.game.mode !== 'play' || hook.s !== 'aim') return;
+    const aimed = Math.max(
+      this.tickAt(firedAt),
+      this.tick - this.maxRewindTicks,
+      this.aimingSince[seat],
+    );
+    const ticks = this.tick - aimed;
+    if (ticks > 0) hook.p -= swingBy(ticks / LOCAL_TICK_RATE, this.speed);
+  }
+
   private runTick() {
     const { game } = this;
-    const hooks = game.hooks.map(({ id, hits }) => ({ id, hits }));
+    const hooks = game.hooks.map(({ id, hits, s }) => ({ id, hits, s }));
     const items = game.items.map(({ state }) => state);
     const { joint } = game;
     step(game, 1 / LOCAL_TICK_RATE, this.speed);
@@ -122,6 +154,7 @@ export class Match {
 
     for (const seat of [0, 1] as const) {
       const hook = game.hooks[seat];
+      if (hook.s === 'aim' && hooks[seat]!.s !== 'aim') this.aimingSince[seat] = this.tick;
       if (hook.hits > hooks[seat]!.hits) this.announce({ kind: 'hit', seat, item: hook.id });
     }
     if (game.joint && !joint) this.announce({ kind: 'joint', item: game.joint.id });

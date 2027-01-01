@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { cast, fire, initLevel, playReplay, step, type ReplayV2 } from '@tidehook/core';
 import { decodeServer, type ClientMessage, type ServerMessage } from '@tidehook/protocol';
-import { COUNTDOWN_MS, Lobby } from '../src/index.ts';
+import { COUNTDOWN_MS, Lobby, Match } from '../src/index.ts';
 
 const version = 1;
 const frameMs = 1000 / 60;
@@ -338,4 +338,51 @@ it('stops the round when a player leaves', () => {
   expect(match.host.inbox.slice(count)).toEqual([
     expect.objectContaining({ type: 'error', reason: 'INVALID_STATE' }),
   ]);
+});
+
+describe('the rewind of a late shot', () => {
+  /** The angle at which a shot flies when it arrives this late. */
+  function angleOf(age: number, maxRewindMs?: number, at = 1000) {
+    const wire: ServerMessage[] = [];
+    const match = new Match({
+      round: 1,
+      level: 1,
+      startsAt: 0,
+      broadcast: (message) => wire.push(message),
+      ...(maxRewindMs !== undefined && { maxRewindMs }),
+    });
+    const now = at + 0.5;
+    match.advance(now);
+    match.shoot(0, { version, type: 'fire', round: 1, seq: 1, serverTime: now - age }, now);
+    match.advance(now + 50);
+    const update = wire.findLast((message) => message.type === 'delta')!;
+    return update.changes.hooks![0].a;
+  }
+
+  it('reaches back 100 ms by default and can be switched off', () => {
+    expect(angleOf(300)).toBe(angleOf(300, 100));
+    expect(angleOf(90)).not.toBe(angleOf(90, 0));
+    expect(angleOf(90, 0)).toBe(angleOf(0, 0));
+  });
+
+  it('aims where the hook was, up to the limit', () => {
+    // Six ticks are 100 ms, so a shot that is 50 ms old was aimed three ticks earlier.
+    expect(angleOf(50, 100)).toBeCloseTo(angleOf(0, 0, 950), 10);
+    expect(angleOf(100, 100)).toBeCloseTo(angleOf(0, 0, 900), 10);
+    expect(angleOf(300, 100)).toBe(angleOf(100, 100));
+  });
+
+  it('aims by the very tick that was on the screen, whatever the fraction', () => {
+    // Drawn from tick 60 at 1,015 ms, received in tick 64 at 1,068 ms: 53 ms, but four ticks.
+    for (const pressed of [1001, 1008, 1015]) {
+      for (const received of [1034, 1049, 1068, 1083]) {
+        expect(angleOf(received - pressed, 100, received)).toBeCloseTo(angleOf(0, 0, 1005), 10);
+      }
+    }
+  });
+
+  it('never aims from before the hook started to swing, or from the future', () => {
+    expect(angleOf(100, 100, 50)).toBe(angleOf(50, 100, 50));
+    expect(angleOf(-50, 100)).toBe(angleOf(0, 100));
+  });
 });

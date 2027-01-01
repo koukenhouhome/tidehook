@@ -42,7 +42,8 @@
     "test:client": "vitest run apps/client",
     "build:client": "npm run build --workspace @tidehook/client",
     "client": "npm run dev --workspace @tidehook/client --",
-    "server": "npm run start --workspace @tidehook/server"
+    "server": "npm run start --workspace @tidehook/server",
+    "measure:latency": "node apps/client/test/measure-latency.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
