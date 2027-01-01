@@ -1,13 +1,14 @@
 import type { IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { Lobby, type Session } from './lobby.ts';
+import { COUNTDOWN_MS, Lobby, type Session } from './lobby.ts';
 
 interface Options {
   readonly host?: string;
   /** 0 picks a free port. */
   readonly port?: number;
   readonly heartbeatMs?: number;
+  readonly countdownMs?: number;
 }
 
 const maxConnections = 64;
@@ -28,8 +29,9 @@ export async function serve({
   host = '127.0.0.1',
   port = 18059,
   heartbeatMs = 10_000,
+  countdownMs = COUNTDOWN_MS,
 }: Options = {}) {
-  const lobby = new Lobby();
+  const lobby = new Lobby(() => performance.now(), countdownMs);
   const server = new WebSocketServer({
     host,
     port,
@@ -87,9 +89,13 @@ export async function serve({
     }
   }, heartbeatMs);
 
+  // One loop runs every round (ADR 0007). Its rhythm only decides how soon news goes out.
+  const rounds = setInterval(() => lobby.advance(), 1000 / 60);
+
   await new Promise<void>((resolve, reject) => {
     server.once('listening', resolve);
     server.once('error', (error) => {
+      clearInterval(rounds);
       clearInterval(heartbeat);
       reject(error);
     });
@@ -99,6 +105,7 @@ export async function serve({
     port: (server.address() as AddressInfo).port,
     close: () =>
       new Promise<void>((resolve) => {
+        clearInterval(rounds);
         clearInterval(heartbeat);
         for (const socket of server.clients) socket.terminate();
         server.close(() => resolve());

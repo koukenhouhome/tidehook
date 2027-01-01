@@ -1,5 +1,5 @@
-import { getLevelInfo, initLevel } from '@tidehook/core';
 import { decodeClient, VERSION, type ErrorReason, type ServerMessage } from '@tidehook/protocol';
+import { Match } from './match.ts';
 import { RoomDirectory, type Ticket } from './rooms.ts';
 
 /** Time between the second player getting ready and both hooks starting to swing. */
@@ -23,18 +23,23 @@ interface Table {
   peers: [Peer | null, Peer | null];
   ready: [boolean, boolean];
   round: number;
+  /** The latest round. It stays after the end so that players can still ask for the result. */
+  match?: Match;
+  /** From the start until both players know the result. */
   playing: boolean;
 }
 
-/** Seats, readiness and round starts. Knows nothing about sockets. */
+/** Seats, readiness and rounds. Knows nothing about sockets. */
 export class Lobby {
   private readonly tables = new Map<string, Table>();
   private readonly rooms: RoomDirectory;
   private readonly now: () => number;
+  private readonly countdownMs: number;
 
   /** `now` must be monotonic: clients estimate their offset to it. */
-  constructor(now: () => number = () => performance.now()) {
+  constructor(now: () => number = () => performance.now(), countdownMs = COUNTDOWN_MS) {
     this.now = now;
+    this.countdownMs = countdownMs;
     this.rooms = new RoomDirectory(now);
   }
 
@@ -56,6 +61,7 @@ export class Lobby {
       table.peers[seat] = null;
       table.ready = [false, false];
       // Losing either player voids the round, including one still counting down.
+      delete table.match;
       table.playing = false;
       if (table.peers.every((other) => other === null)) this.tables.delete(code);
       else this.announce(table);
@@ -128,28 +134,48 @@ export class Lobby {
           case 'resume':
             // Seats are not held for a lost connection yet (#63).
             return fail('SEAT_EXPIRED');
-          default:
-            return fail('INVALID_STATE');
+          case 'fire': {
+            const table = ticket && this.tables.get(ticket.code);
+            if (!ticket || !table?.match || !table.playing) return fail('INVALID_STATE');
+            const refusal = table.match.shoot(ticket.seat, message, this.now());
+            if (refusal) fail(refusal);
+            return;
+          }
+          case 'resync': {
+            const match = ticket && this.tables.get(ticket.code)?.match;
+            if (!match) return fail('INVALID_STATE');
+            if (message.round !== match.round) return fail('STALE_INPUT');
+            peer.send(match.snapshot());
+            return;
+          }
         }
       },
     };
   }
 
+  /** Run all rounds up to the current time. Call this often, at any rhythm. */
+  advance() {
+    for (const table of this.tables.values()) this.advanceTable(table);
+  }
+
+  private advanceTable(table: Table) {
+    if (!table.match || !table.playing) return;
+    table.match.advance(this.now());
+    if (!table.match.done) return;
+    table.playing = false;
+    // Settled: both players can get ready for another round.
+    table.ready = [false, false];
+    this.announce(table);
+  }
+
   private start(table: Table) {
     table.playing = true;
     table.round++;
-    const { version: layout, medals } = getLevelInfo(level);
-    const { hooks } = initLevel(level, layout);
-    this.broadcast(table, {
-      version: VERSION,
-      type: 'start',
+    table.match = new Match({
       round: table.round,
       level,
-      layout,
-      goal: medals.bronze,
-      phases: [hooks[0].p, hooks[1].p],
-      speed: 1,
-      startsAt: this.now() + COUNTDOWN_MS,
+      startsAt: this.now() + this.countdownMs,
+      broadcast: (message) => this.broadcast(table, message),
     });
   }
 
