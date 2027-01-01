@@ -28,7 +28,7 @@ function isSameOrigin({ headers: { origin, host } }: IncomingMessage): boolean {
 export async function serve({
   host = '127.0.0.1',
   port = 18059,
-  heartbeatMs = 10_000,
+  heartbeatMs = 5000,
   countdownMs = COUNTDOWN_MS,
 }: Options = {}) {
   const lobby = new Lobby(() => performance.now(), countdownMs);

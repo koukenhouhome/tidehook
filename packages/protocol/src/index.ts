@@ -84,6 +84,8 @@ const server = z
   .discriminatedUnion('type', [
     z.strictObject({ ...base, type: z.literal('seat'), seat, code, token }),
     z.strictObject({ ...base, type: z.literal('lobby'), occupied: ready, ready }),
+    // Whose connection is up. Unlike `lobby`, this also arrives during a round and does not end it.
+    z.strictObject({ ...base, type: z.literal('presence'), online: ready }),
     z.strictObject({ ...base, type: z.literal('pong'), sentAt: clock, serverTime: clock }),
     z.strictObject({
       ...inRound,

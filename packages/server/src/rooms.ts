@@ -17,6 +17,10 @@ function generateCode() {
   ).join('');
 }
 
+function newToken() {
+  return randomBytes(32).toString('base64url');
+}
+
 // The transport supplies an opaque source key, independent of the connection ID.
 // Keep no unbounded per-source history. Use a monotonic server clock.
 export class RoomDirectory {
@@ -70,11 +74,21 @@ export class RoomDirectory {
     const room = this.rooms.get(code);
     return room ? this.claim(code, room) : reject('ROOM_GONE');
   }
+  /** Exchange a ticket's token for a new ticket to the same seat. The old one stops working. */
+  renew(code: string, token: string): Admission {
+    const room = this.rooms.get(code);
+    if (!room) return reject('ROOM_GONE');
+    const seat = room.seats.indexOf(token);
+    if (seat !== 0 && seat !== 1) return reject('SEAT_EXPIRED');
+    const fresh = newToken();
+    room.seats[seat] = fresh;
+    return { version: VERSION, type: 'seat', code, seat, token: fresh };
+  }
   // Keep the availability check and assignment in one synchronous turn.
   private claim(code: string, room: Room): Admission {
     const seat = room.seats[0] === null ? 0 : 1;
     if (room.seats[seat] !== null) return reject('ROOM_FULL');
-    const token = randomBytes(32).toString('base64url');
+    const token = newToken();
     room.seats[seat] = token;
     room.emptySince = null;
     return { version: VERSION, type: 'seat', code, seat, token };

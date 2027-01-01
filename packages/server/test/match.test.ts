@@ -330,7 +330,7 @@ it('returns both players to the lobby after the result, even if a shot ends the 
 it('stops the round when a player leaves', () => {
   const match = play();
   match.at(30);
-  match.guest.session.disconnect();
+  match.guest.say({ version, type: 'leave' });
   const count = match.host.inbox.length;
   match.at(300);
   match.lobby.advance();

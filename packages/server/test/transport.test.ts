@@ -78,7 +78,7 @@ it('survives binary, oversized and flooding clients', async () => {
   await pair();
 });
 
-it('frees the seat of a silent phone and drops idle connections', async () => {
+it('notices a silent phone, keeps its seat and drops idle connections', async () => {
   server = await serve({ port: 0, heartbeatMs: 60 });
   const idle = await open();
   const host = await open();
@@ -90,7 +90,14 @@ it('frees the seat of a silent phone and drops idle connections', async () => {
   await silent.until('lobby');
   await expect
     .poll(() => host.inbox.at(-1))
-    .toMatchObject({ type: 'lobby', occupied: [true, false] });
+    .toMatchObject({ type: 'presence', online: [true, false] });
+  const ticket = silent.inbox.find((message) => message.type === 'seat')!;
+  const back = await open();
+  back.say({ version, type: 'resume', code: ticket.code, token: ticket.token });
+  await back.until('seat');
+  await expect
+    .poll(() => host.inbox.at(-1))
+    .toMatchObject({ type: 'presence', online: [true, true] });
   await idle.closed();
   expect(host.socket.readyState).toBe(WebSocket.OPEN);
 });

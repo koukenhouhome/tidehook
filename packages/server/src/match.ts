@@ -16,9 +16,10 @@ import {
 } from '@tidehook/protocol';
 
 type Shot = Extract<ClientMessage, { type: 'fire' }>;
-type Event = Extract<ServerMessage, { type: 'event' }>;
-type Delta = Extract<ServerMessage, { type: 'delta' }>;
-type Snapshot = Extract<ServerMessage, { type: 'snapshot' }>;
+type Of<T extends ServerMessage['type']> = Extract<ServerMessage, { type: T }>;
+type Event = Of<'event'>;
+type Delta = Of<'delta'>;
+type Snapshot = Of<'snapshot'>;
 
 /** A shot older than this no longer goes where the player aimed. */
 const maxShotAgeMs = 500;
@@ -38,6 +39,7 @@ export class Match {
   private readonly lastSeq: [number, number] = [0, 0];
   private readonly broadcast: (message: ServerMessage) => void;
   private readonly maxRewindTicks: number;
+  private readonly startMessage: Of<'start'>;
   /** The tick at which each hook last started to swing. */
   private readonly aimingSince: [number, number] = [0, 0];
   private tick = 0;
@@ -66,7 +68,7 @@ export class Match {
     this.game = initLevel(options.level);
     const { version: layout, medals } = getLevelInfo(options.level);
     const [left, right] = this.game.hooks;
-    this.broadcast({
+    this.startMessage = {
       version: VERSION,
       type: 'start',
       round: this.round,
@@ -76,7 +78,8 @@ export class Match {
       phases: [left.p, right.p],
       speed: this.speed,
       startsAt: this.startsAt,
-    });
+    };
+    this.broadcast(this.startMessage);
     this.game.mode = 'play';
     this.share();
     this.broadcast(this.snapshot());
@@ -98,6 +101,15 @@ export class Match {
       tick: this.shared.tick,
       state: state as unknown as Snapshot['state'],
     };
+  }
+
+  /**
+   * What a player needs to take the seat again. The new connection numbers its shots from one,
+   * and nothing can arrive on the old one any more. Past events are not repeated.
+   */
+  rejoin(seat: 0 | 1): ServerMessage[] {
+    this.lastSeq[seat] = 0;
+    return [this.startMessage, this.snapshot()];
   }
 
   /**

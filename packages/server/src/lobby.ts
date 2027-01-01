@@ -4,6 +4,8 @@ import { RoomDirectory, type Ticket } from './rooms.ts';
 
 /** Time between the second player getting ready and both hooks starting to swing. */
 export const COUNTDOWN_MS = 3000;
+/** How long a seat waits for a player whose connection was lost (ADR 0007). */
+export const HOLD_MS = 15_000;
 /** A full state is far larger than the request for it, so answer one connection this rarely. */
 const resyncEveryMs = 250;
 const level = 1;
@@ -17,12 +19,20 @@ export interface Peer {
 export interface Session {
   readonly seated: boolean;
   receive(wire: string): void;
-  /** Call once the connection is gone. Repeated calls do nothing. */
+  /** Call once the connection is gone. The seat waits for a while. Repeated calls do nothing. */
   disconnect(): void;
 }
 
+interface Seat {
+  readonly ticket: Ticket;
+  /** Missing while the player is away. */
+  peer?: Peer;
+  /** When the connection was lost. */
+  lostAt?: number;
+}
+
 interface Table {
-  peers: [Peer | null, Peer | null];
+  seats: [Seat | null, Seat | null];
   ready: [boolean, boolean];
   round: number;
   /** The latest round. It stays after the end so that players can still ask for the result. */
@@ -54,39 +64,67 @@ export class Lobby {
     const fail = (reason: ErrorReason) =>
       peer.send({ version: VERSION, type: 'error', supported: VERSION, reason });
 
-    const release = () => {
-      if (!ticket) return;
-      const { code, seat } = ticket;
-      this.rooms.leave(ticket);
-      ticket = undefined;
-      const table = this.tables.get(code);
-      if (!table) return;
-      table.peers[seat] = null;
-      table.ready = [false, false];
-      // Losing either player voids the round, including one still counting down.
-      delete table.match;
-      table.playing = false;
-      if (table.peers.every((other) => other === null)) this.tables.delete(code);
-      else this.announce(table);
+    /** This connection's table, unless a newer connection has taken over the seat. */
+    const own = () => {
+      const table = ticket && this.tables.get(ticket.code);
+      return table?.seats[ticket!.seat]?.peer === peer ? table : undefined;
     };
 
-    const disconnect = () => {
-      open = false;
-      release();
+    const sit = (admission: Ticket) => {
+      ticket = admission;
+      const table = this.tables.get(ticket.code) ?? {
+        seats: [null, null],
+        ready: [false, false],
+        round: 0,
+        playing: false,
+      };
+      this.tables.set(ticket.code, table);
+      table.seats[ticket.seat] = { ticket, peer };
+      peer.send(ticket);
+      return table;
+    };
+
+    const resume = (code: string, token: string) => {
+      this.expireHolds();
+      const admission = this.rooms.renew(code, token);
+      if (admission.type === 'error') return fail(admission.reason);
+      const before = this.tables.get(code)?.seats[admission.seat]?.peer;
+      const table = sit(admission);
+      // The old connection may still look alive, e.g. after a phone has changed networks.
+      before?.close();
+      if (table.match) {
+        for (const message of table.match.rejoin(admission.seat)) peer.send(message);
+      }
+      if (!table.playing) this.announce(table);
+      this.announcePresence(table);
     };
 
     return {
       get seated() {
-        return ticket !== undefined;
+        return own() !== undefined;
       },
-      disconnect,
+      disconnect: () => {
+        if (!open) return;
+        open = false;
+        const table = own();
+        if (!table || !ticket) return;
+        const seat = table.seats[ticket.seat]!;
+        delete seat.peer;
+        seat.lostAt = this.now();
+        if (!table.playing) {
+          table.ready[ticket.seat] = false;
+          this.announce(table);
+        }
+        this.announcePresence(table);
+      },
       receive: (wire) => {
         if (!open) return;
         const decoded = decodeClient(wire);
         if (!decoded.ok) {
           // Our own client never sends these, so there is nothing to recover.
           fail(decoded.reason);
-          disconnect();
+          open = false;
+          if (own()) this.release(ticket!);
           peer.close();
           return;
         }
@@ -103,49 +141,44 @@ export class Lobby {
           case 'create':
           case 'join': {
             if (ticket) return fail('INVALID_STATE');
+            this.expireHolds();
             const admission =
               message.type === 'create'
                 ? this.rooms.create(source)
                 : this.rooms.join(source, message.code);
-            peer.send(admission);
-            if (admission.type === 'error') return;
-            ticket = admission;
-            const table = this.tables.get(ticket.code) ?? {
-              peers: [null, null],
-              ready: [false, false],
-              round: 0,
-              playing: false,
-            };
-            this.tables.set(ticket.code, table);
-            table.peers[ticket.seat] = peer;
+            if (admission.type === 'error') return fail(admission.reason);
+            const table = sit(admission);
             this.announce(table);
+            if (table.seats.some((seat) => seat && !seat.peer)) this.announcePresence(table);
             return;
           }
+          case 'resume':
+            if (ticket) return fail('INVALID_STATE');
+            return resume(message.code, message.token);
           case 'leave':
-            if (!ticket) return fail('INVALID_STATE');
-            release();
+            if (!own()) return fail('INVALID_STATE');
+            this.release(ticket!);
+            ticket = undefined;
             return;
           case 'ready': {
-            const table = ticket && this.tables.get(ticket.code);
-            if (!ticket || !table || table.playing) return fail('INVALID_STATE');
-            if (table.ready[ticket.seat] === message.ready) return;
-            table.ready[ticket.seat] = message.ready;
+            const table = own();
+            if (!table || table.playing) return fail('INVALID_STATE');
+            const { seat } = ticket!;
+            if (table.ready[seat] === message.ready) return;
+            table.ready[seat] = message.ready;
             this.announce(table);
             if (table.ready[0] && table.ready[1]) this.start(table);
             return;
           }
-          case 'resume':
-            // Seats are not held for a lost connection yet (#63).
-            return fail('SEAT_EXPIRED');
           case 'fire': {
-            const table = ticket && this.tables.get(ticket.code);
-            if (!ticket || !table?.match || !table.playing) return fail('INVALID_STATE');
-            const refusal = table.match.shoot(ticket.seat, message, this.now());
+            const table = own();
+            if (!table?.match || !table.playing) return fail('INVALID_STATE');
+            const refusal = table.match.shoot(ticket!.seat, message, this.now());
             if (refusal) fail(refusal);
             return;
           }
           case 'resync': {
-            const match = ticket && this.tables.get(ticket.code)?.match;
+            const match = own()?.match;
             if (!match) return fail('INVALID_STATE');
             if (message.round !== match.round) return fail('STALE_INPUT');
             // The answer to the previous request is already on its way.
@@ -161,6 +194,7 @@ export class Lobby {
 
   /** Run all rounds up to the current time. Call this often, at any rhythm. */
   advance() {
+    this.expireHolds();
     for (const table of this.tables.values()) this.advanceTable(table);
   }
 
@@ -171,6 +205,33 @@ export class Lobby {
     table.playing = false;
     // Settled: both players can get ready for another round.
     table.ready = [false, false];
+    this.announce(table);
+  }
+
+  /** Give up seats whose player has been away for too long. */
+  private expireHolds() {
+    const now = this.now();
+    for (const table of this.tables.values()) {
+      for (const seat of table.seats) {
+        if (seat?.lostAt !== undefined && now - seat.lostAt >= HOLD_MS) this.release(seat.ticket);
+      }
+    }
+  }
+
+  /** Free a seat for good. Losing either player voids the round, even one still counting down. */
+  private release(ticket: Ticket) {
+    this.rooms.leave(ticket);
+    const table = this.tables.get(ticket.code);
+    if (!table) return;
+    table.seats[ticket.seat] = null;
+    table.ready = [false, false];
+    delete table.match;
+    table.playing = false;
+    if (table.seats.every((seat) => seat === null)) {
+      this.tables.delete(ticket.code);
+      return;
+    }
+    this.announcePresence(table);
     this.announce(table);
   }
 
@@ -186,7 +247,7 @@ export class Lobby {
   }
 
   private announce(table: Table) {
-    const [left, right] = table.peers;
+    const [left, right] = table.seats;
     this.broadcast(table, {
       version: VERSION,
       type: 'lobby',
@@ -195,7 +256,17 @@ export class Lobby {
     });
   }
 
+  /** Tell who is connected. An empty seat is not away, so it counts as online. */
+  private announcePresence(table: Table) {
+    const online = (seat: Seat | null) => seat === null || seat.peer !== undefined;
+    this.broadcast(table, {
+      version: VERSION,
+      type: 'presence',
+      online: [online(table.seats[0]), online(table.seats[1])],
+    });
+  }
+
   private broadcast(table: Table, message: ServerMessage) {
-    for (const peer of table.peers) peer?.send(message);
+    for (const seat of table.seats) seat?.peer?.send(message);
   }
 }

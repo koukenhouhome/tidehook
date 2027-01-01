@@ -7,7 +7,7 @@ import {
   systemLanguage,
   type Language,
 } from '../../settings-preview/src/preferences.ts';
-import { createLobbyClient, type LobbyState } from './lobby-client.ts';
+import { createLobbyClient, type LobbyState, type TicketStore } from './lobby-client.ts';
 import { messages, noticeText } from './messages.ts';
 import { parseRoomCode } from './room-code.ts';
 import { createScene } from './scene.ts';
@@ -43,6 +43,30 @@ function load(): string | null {
     return null; // Storage can be blocked; the page still works without it.
   }
 }
+const ticketKey = 'tidehook.seat';
+/** Kept for this tab only, so that loading the page again returns to the same seat. */
+const tickets: TicketStore = {
+  load() {
+    try {
+      const saved: unknown = JSON.parse(sessionStorage.getItem(ticketKey) ?? 'null');
+      if (saved && typeof saved === 'object' && 'code' in saved && 'token' in saved) {
+        const { code, token } = saved;
+        if (typeof code === 'string' && typeof token === 'string') return { code, token };
+      }
+    } catch {
+      // Blocked or damaged storage only costs the automatic return.
+    }
+    return undefined;
+  },
+  save(ticket) {
+    try {
+      if (ticket) sessionStorage.setItem(ticketKey, JSON.stringify(ticket));
+      else sessionStorage.removeItem(ticketKey);
+    } catch {
+      // As above.
+    }
+  },
+};
 let preferences = readPreferences(load(), systemLanguage(navigator.languages));
 
 const client = createLobbyClient({
@@ -62,6 +86,7 @@ const client = createLobbyClient({
   },
   now: () => performance.now(),
   onChange: render,
+  tickets,
 });
 
 function render(state: LobbyState) {
@@ -101,18 +126,24 @@ function render(state: LobbyState) {
     item.querySelector('b')!.textContent = `${seat ? text.right : text.left} · ${who}`;
     item.querySelector('span')!.textContent = !state.occupied[seat]
       ? text.empty
-      : isReady
-        ? text.ready
-        : text.waiting;
+      : !state.online[seat]
+        ? text.away
+        : isReady
+          ? text.ready
+          : text.waiting;
   });
   const mine = state.ready[state.seat];
-  ready.disabled = !mine && !state.synced;
+  ready.disabled = Boolean(state.recovering) || (!mine && !state.synced);
   ready.textContent = mine ? text.cancelReady : text.getReady;
-  status.textContent = !state.occupied.every(Boolean)
-    ? text.needPartner
-    : state.synced
-      ? text.bothReady
-      : text.syncing;
+  status.textContent = state.recovering
+    ? text.recovering
+    : !state.occupied.every(Boolean)
+      ? text.needPartner
+      : !state.online.every(Boolean)
+        ? text.partnerAway
+        : state.synced
+          ? text.bothReady
+          : text.syncing;
   result.hidden = !state.result;
   if (state.result) {
     const { round: n, score, goal, medal } = state.result;
@@ -145,7 +176,11 @@ function draw() {
   put(count, left > 0 ? String(Math.ceil(left / 1000)) : left > -700 ? text.started : '');
   put(find('#time'), fill(text.seconds, { n: Math.ceil(frame.game.time) }));
   put(find('#score'), fill(text.score, { score: frame.score, goal }));
-  put(hint, frame.lagging ? text.lagging : left > 0 ? fill(text.round, { n: round }) : text.tap);
+  let advice = left > 0 ? fill(text.round, { n: round }) : text.tap;
+  if (state.recovering) advice = text.recovering;
+  else if (!state.online.every(Boolean)) advice = text.partnerAway;
+  else if (frame.lagging) advice = text.lagging;
+  put(hint, advice);
   const { you, partner, clock, lens, boost } = text;
   scene.draw(
     frame,
@@ -160,7 +195,7 @@ function draw() {
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button !== 0) return;
   event.preventDefault();
-  client.view?.shoot();
+  client.shoot();
 });
 window.addEventListener('keydown', (event) => {
   if (!client.view || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
@@ -168,7 +203,7 @@ window.addEventListener('keydown', (event) => {
   if (![preferences.keys.left, preferences.keys.right, 'Space'].includes(event.code)) return;
   if (event.target instanceof HTMLButtonElement && event.code === 'Space') return;
   event.preventDefault();
-  client.view.shoot();
+  client.shoot();
 });
 
 find('#create').addEventListener('click', () => client.create());
@@ -205,5 +240,7 @@ language.addEventListener('change', () => {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) client.resync();
 });
+window.addEventListener('online', () => client.resync());
 
 render(client.state);
+client.restore();
