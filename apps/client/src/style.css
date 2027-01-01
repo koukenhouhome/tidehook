@@ -143,30 +143,16 @@ button:disabled {
 #seats li:last-child b {
   color: #ff9956;
 }
-#hooks {
-  display: block;
-  width: 100%;
-  max-height: 24dvh;
-  fill: none;
-  stroke: #48707d;
-  stroke-width: 4;
-  stroke-linecap: round;
-}
-#hooks g:nth-of-type(1) {
-  stroke: #57ffe1;
-}
-#hooks g:nth-of-type(2) {
-  stroke: #ff9956;
-}
 #status,
-#count {
+#result,
+#hint {
   text-align: center;
-  margin: 4px 0;
+  margin: 10px 0;
 }
-#count {
-  min-height: 1.2em;
-  font-size: 34px;
-  line-height: 1.2;
+#result {
+  padding: 10px 14px;
+  border: 1px solid #ffc166;
+  border-radius: 10px;
   font-weight: 700;
   color: #ffe4b5;
 }
@@ -180,6 +166,55 @@ button:disabled {
 .actions .primary {
   flex: 2;
 }
+/* The round uses the whole window; the lobby header only takes room away from it. */
+body.playing header {
+  display: none;
+}
+body.playing main {
+  width: min(100%, (100dvh - 104px) * 16 / 9);
+}
+.hud {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 44px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #ffe4b5;
+}
+.hud button {
+  margin-left: auto;
+}
+.stage {
+  position: relative;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+#scene {
+  display: block;
+  width: 100%;
+  border-radius: 12px;
+  background: #0b3a4b url('../../phaser-trial/src/sunrise.webp') center / 100% 100%;
+  outline: none;
+  cursor: pointer;
+}
+#count {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-size: clamp(48px, 16vw, 140px);
+  font-weight: 800;
+  color: #ffe4b5;
+  text-shadow: 0 4px 18px #031019;
+  pointer-events: none;
+}
+#hint {
+  min-height: 1.5em;
+  margin: 6px 0 0;
+}
 @media (orientation: landscape) and (max-height: 480px) {
   p {
     margin: 4px 0;
@@ -187,17 +222,7 @@ button:disabled {
   main {
     width: min(100%, 680px);
   }
-  #room {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px 16px;
-    align-items: center;
-  }
-  #hooks {
-    grid-area: 1 / 2 / 3;
-    max-height: 120px;
-  }
-  .actions {
-    grid-column: 1 / -1;
+  #room .code {
+    margin: 0;
   }
 }

@@ -52,17 +52,25 @@
           <li><b></b><span></span></li>
           <li><b></b><span></span></li>
         </ol>
-        <svg id="hooks" viewBox="0 0 320 120" aria-hidden="true">
-          <path d="M20 14H300" />
-          <g transform="translate(90 14)"><path d="M0 0V72m-9 0a9 9 0 1 0 18 0" /></g>
-          <g transform="translate(230 14)"><path d="M0 0V72m-9 0a9 9 0 1 0 18 0" /></g>
-        </svg>
+        <p id="result" hidden></p>
         <p id="status" role="status"></p>
-        <p id="count" aria-hidden="true"></p>
         <div class="actions">
           <button id="ready" type="button" class="primary"></button>
           <button id="leave" type="button" data-text="leave"></button>
         </div>
+      </section>
+
+      <section id="play" hidden>
+        <div class="hud">
+          <span id="time"></span>
+          <span id="score"></span>
+          <button id="quit" type="button" data-text="leave"></button>
+        </div>
+        <div class="stage">
+          <canvas id="scene" width="1280" height="720" tabindex="-1"></canvas>
+          <p id="count" aria-hidden="true"></p>
+        </div>
+        <p id="hint" role="status"></p>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>

@@ -1,16 +1,17 @@
 import { getLevelInfo } from '@tidehook/core';
-import {
-  decodeServer,
-  VERSION,
-  type ClientMessage,
-  type ErrorReason,
-  type ServerMessage,
-} from '@tidehook/protocol';
+import { decodeServer, VERSION, type ClientMessage, type ErrorReason } from '@tidehook/protocol';
+import { createRoundView, type Round, type RoundView } from './round-view.ts';
 import { createServerClock } from './server-clock.ts';
 
-export type Round = Omit<Extract<ServerMessage, { type: 'start' }>, 'type' | 'version'>;
 export type Notice = ErrorReason | 'DISCONNECTED';
 type Pair = readonly [boolean, boolean];
+
+export interface Result {
+  readonly round: number;
+  readonly score: number;
+  readonly goal: number;
+  readonly medal: 'gold' | 'silver' | 'bronze' | null;
+}
 
 export type LobbyState =
   | { readonly phase: 'idle'; readonly notice?: Notice; readonly lastCode?: string }
@@ -23,6 +24,8 @@ export type LobbyState =
       readonly ready: Pair;
       readonly synced: boolean;
       readonly round?: Round;
+      /** The last finished round, until the next one starts. */
+      readonly result?: Result;
     };
 
 export interface Connection {
@@ -50,6 +53,7 @@ export function createLobbyClient(options: {
   let connection: Connection | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let probeSentAt: number | undefined;
+  let view: RoundView | undefined;
 
   function change(next: LobbyState) {
     state = next;
@@ -62,6 +66,7 @@ export function createLobbyClient(options: {
     const lastCode = state.phase === 'lobby' ? state.code : undefined;
     const closing = connection;
     connection = undefined;
+    view = undefined;
     clearTimeout(timer);
     closing?.close();
     change({ phase: 'idle', ...(notice && { notice }), ...(lastCode && { lastCode }) });
@@ -71,6 +76,15 @@ export function createLobbyClient(options: {
     probeSentAt = now();
     timer = setTimeout(() => end('DISCONNECTED'), replyWithinMs);
     send({ version: VERSION, type: 'ping', sentAt: probeSentAt });
+  }
+
+  function resultOf({ round, level, layout }: Round): Result | undefined {
+    const last = view?.frame();
+    if (last?.mode !== 'done') return undefined;
+    const { score } = last;
+    const { medals } = getLevelInfo(level, layout);
+    const medal = (['gold', 'silver', 'bronze'] as const).find((name) => score >= medals[name]);
+    return { round, score, goal: medals.bronze, medal: medal ?? null };
   }
 
   function receive(wire: string) {
@@ -100,9 +114,19 @@ export function createLobbyClient(options: {
       case 'lobby': {
         if (state.phase !== 'lobby') return;
         const { code, seat, synced } = state;
+        const result = state.round ? resultOf(state.round) : state.result;
+        view = undefined;
         // A lobby update after the start means that the round ended or a player left.
         const { occupied, ready } = message;
-        return change({ phase: 'lobby', code, seat, synced, occupied, ready });
+        return change({
+          phase: 'lobby',
+          code,
+          seat,
+          synced,
+          occupied,
+          ready,
+          ...(result && { result }),
+        });
       }
       case 'start': {
         if (state.phase !== 'lobby') return;
@@ -113,19 +137,34 @@ export function createLobbyClient(options: {
           // The server knows a layout that this page was built without.
           return end('UNSUPPORTED_VERSION');
         }
-        return change({
-          ...state,
-          round: { level, layout, round, goal, phases, speed, startsAt },
+        const details: Round = { level, layout, round, goal, phases, speed, startsAt };
+        view = createRoundView({
+          round: details,
+          seat: state.seat,
+          serverNow: () => clock.serverNow(),
+          sendShot: (seq, serverTime) =>
+            send({ version: VERSION, type: 'fire', round, seq, serverTime }),
+          askForState: () => send({ version: VERSION, type: 'resync', round }),
         });
+        const next = { ...state, round: details };
+        delete next.result;
+        return change(next);
       }
+      case 'snapshot':
+      case 'delta':
+      case 'event':
+        view?.receive(message);
+        return;
       case 'error':
         // Losing a race, e.g. cancelling just as the round starts or firing too late, only costs
         // that one action.
         if (
           state.phase === 'lobby' &&
           (message.reason === 'INVALID_STATE' || message.reason === 'STALE_INPUT')
-        )
+        ) {
+          view?.refuse();
           return;
+        }
         return end(message.reason);
     }
   }
@@ -171,6 +210,10 @@ export function createLobbyClient(options: {
       clock.reset();
       if (state.synced) change({ ...state, synced: false });
       probe();
+    },
+    /** The round being played, if any. */
+    get view() {
+      return view;
     },
     serverNow: () => clock.serverNow(),
   };
