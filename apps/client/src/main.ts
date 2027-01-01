@@ -27,6 +27,8 @@ const count = find<HTMLElement>('#count');
 const play = find<HTMLElement>('#play');
 const canvas = find<HTMLCanvasElement>('#scene');
 const result = find<HTMLElement>('#result');
+const lengths = document.querySelectorAll<HTMLButtonElement>('#length button');
+const progress = find<HTMLElement>('#progress');
 const hint = find<HTMLElement>('#hint');
 const scene = createScene(canvas);
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -134,19 +136,56 @@ function render(state: LobbyState) {
   });
   const mine = state.ready[state.seat];
   ready.disabled = Boolean(state.recovering) || (!mine && !state.synced);
-  ready.textContent = mine ? text.cancelReady : text.getReady;
+  const { voyage } = state;
+  const failed = state.result?.medal === null && state.result.level === voyage.level;
+  ready.textContent = mine
+    ? text.cancelReady
+    : voyage.finished
+      ? text.again
+      : failed
+        ? text.retryLevel
+        : voyage.results.length
+          ? text.nextLevel
+          : text.getReady;
+  find('#length').setAttribute('aria-label', text.lengthLabel);
+  const underWay = voyage.results.length > 0 && !voyage.finished;
+  for (const button of lengths) {
+    button.textContent = fill(text.length, { n: button.dataset.length! });
+    button.setAttribute('aria-pressed', String(Number(button.dataset.length) === voyage.length));
+    button.disabled = state.seat !== 0 || underWay || Boolean(state.recovering);
+  }
+  // One mark for each level: its medal, the one that comes next, or still ahead.
+  progress.replaceChildren(
+    ...Array.from({ length: voyage.length }, (_, index) => {
+      const item = document.createElement('li');
+      const passed = voyage.results[index];
+      item.dataset.medal = passed?.medal ?? '';
+      const next = !voyage.finished && index + 1 === voyage.level;
+      if (next) item.setAttribute('aria-current', 'step');
+      item.textContent = String(index + 1);
+      const label = fill(text.level, { n: index + 1, length: voyage.length });
+      item.setAttribute(
+        'aria-label',
+        passed ? `${label} · ${passed.score} · ${text[passed.medal]}` : label,
+      );
+      item.title = item.getAttribute('aria-label')!;
+      return item;
+    }),
+  );
   status.textContent = state.recovering
     ? text.recovering
     : !state.occupied.every(Boolean)
       ? text.needPartner
       : !state.online.every(Boolean)
         ? text.partnerAway
-        : state.synced
-          ? text.bothReady
-          : text.syncing;
+        : !state.synced
+          ? text.syncing
+          : voyage.finished
+            ? text.finished
+            : text.bothReady;
   result.hidden = !state.result;
   if (state.result) {
-    const { round: n, score, goal, medal } = state.result;
+    const { level: n, score, goal, medal } = state.result;
     result.textContent = fill(text.result, { n, score, goal, medal: text[medal ?? 'missed'] });
   }
   draw();
@@ -167,26 +206,29 @@ function draw() {
   const frame = view.frame();
   if (!frame) return; // The first state follows right behind the start message.
   const text = messages[preferences.language];
-  const { goal, startsAt, round } = state.round;
+  const { goal, startsAt, level } = state.round;
+  const { length } = state.voyage;
   const left = startsAt - client.serverNow();
   // Written every frame, so leave the page alone unless something changed.
   const put = (element: HTMLElement, value: string) => {
     if (element.textContent !== value) element.textContent = value;
   };
   put(count, left > 0 ? String(Math.ceil(left / 1000)) : left > -700 ? text.started : '');
+  const stage = fill(text.level, { n: level, length });
+  put(find('#level'), stage);
   put(find('#time'), fill(text.seconds, { n: Math.ceil(frame.game.time) }));
   put(find('#score'), fill(text.score, { score: frame.score, goal }));
-  let advice = left > 0 ? fill(text.round, { n: round }) : text.tap;
+  let advice = left > 0 ? stage : text.tap;
   if (state.recovering) advice = text.recovering;
   else if (!state.online.every(Boolean)) advice = text.partnerAway;
   else if (frame.lagging) advice = text.lagging;
   put(hint, advice);
-  const { you, partner, clock, lens, boost } = text;
+  const { you, partner, clock, lens, boost, ring, drill } = text;
   scene.draw(
     frame,
     view.takeNews(),
     state.seat,
-    { you, partner, effects: { clock, lens, boost } },
+    { you, partner, effects: { clock, lens, boost, ring, drill } },
     performance.now(),
     calm.matches,
   );
@@ -221,6 +263,9 @@ ready.addEventListener('click', () => {
   const { state } = client;
   if (state.phase === 'lobby') client.setReady(!state.ready[state.seat]);
 });
+for (const button of lengths) {
+  button.addEventListener('click', () => client.setLength(button.dataset.length === '10' ? 10 : 3));
+}
 for (const button of ['#leave', '#quit']) {
   find(button).addEventListener('click', () => client.leave());
 }

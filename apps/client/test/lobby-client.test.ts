@@ -91,13 +91,36 @@ it('returns to the lobby when the round is over and can start another', async ()
   expect(host.lobby()).toMatchObject({
     occupied: [true, true],
     ready: [false, false],
-    result: { round: 1, score: 0, goal: 2200, medal: null },
+    result: { level: 1, score: 0, goal: 2200, medal: null },
+    voyage: { length: 3, level: 1, results: [], finished: false },
   });
   expect(host.lobby().round).toBeUndefined();
   for (const { client } of [host, guest]) client.setReady(true);
   await wait(200);
   expect(guest.lobby().round?.round).toBe(2);
   expect(guest.lobby()).not.toHaveProperty('result');
+});
+
+it('shows the same voyage to both, chosen by the left player', async () => {
+  const host = player();
+  const guest = player();
+  await meet(host, guest);
+  guest.client.setLength(10);
+  await wait(100);
+  expect(host.lobby().voyage.length).toBe(3);
+  host.client.setLength(10);
+  await wait(100);
+  expect(host.lobby().voyage).toEqual({ length: 10, level: 1, results: [], finished: false });
+  expect(guest.lobby().voyage).toEqual(host.lobby().voyage);
+  expect(guest.lobby()).toMatchObject({ seat: 1, ready: [false, false] });
+
+  // Not while a round is on.
+  for (const { client } of [host, guest]) client.setReady(true);
+  await wait(200);
+  const sent = host.sent.length;
+  host.client.setLength(3);
+  expect(host.sent).toHaveLength(sent);
+  expect(host.lobby().round?.level).toBe(1);
 });
 
 it('stays in the room when the server refuses a late action', async () => {

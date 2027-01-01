@@ -143,6 +143,70 @@ button:disabled {
 #seats li:last-child b {
   color: #ff9956;
 }
+#voyage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+#length {
+  display: flex;
+}
+#length button {
+  border-radius: 0;
+  color: #bee0e4;
+}
+#length button:first-child {
+  border-radius: 10px 0 0 10px;
+}
+#length button:last-child {
+  border-radius: 0 10px 10px 0;
+  border-left: 0;
+}
+#length button[aria-pressed='true'] {
+  background: #14505a;
+  color: #8cffe1;
+  opacity: 1;
+}
+#progress {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#progress li {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid #315565;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 700;
+  color: #9dbdc2;
+}
+#progress li[aria-current] {
+  border-color: #66ecdf;
+  color: #fff;
+}
+#progress li[data-medal='bronze'] {
+  background: #a8632f;
+  border-color: #d08a52;
+  color: #fff;
+}
+#progress li[data-medal='silver'] {
+  background: #c3ced3;
+  border-color: #eef5f7;
+  color: #1a2b33;
+}
+#progress li[data-medal='gold'] {
+  background: #ffc743;
+  border-color: #ffe9a6;
+  color: #3b2703;
+}
 #status,
 #result,
 #hint {

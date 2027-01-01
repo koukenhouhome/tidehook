@@ -87,7 +87,13 @@ it('gives back the same seat, round, score and time after 14 seconds', () => {
   expect(stranger.last('error')).toMatchObject({ reason: 'ROOM_FULL' });
 
   const back = resume(ticketOf(guest));
-  expect(back.inbox.map(({ type }) => type)).toEqual(['seat', 'start', 'snapshot', 'presence']);
+  expect(back.inbox.map(({ type }) => type)).toEqual([
+    'seat',
+    'start',
+    'snapshot',
+    'voyage',
+    'presence',
+  ]);
   expect(ticketOf(back)).toMatchObject({ code: ticketOf(guest).code, seat: 1 });
   expect(ticketOf(back).token).not.toBe(ticketOf(guest).token);
   expect(back.last('start')).toEqual(guest.last('start'));
@@ -201,7 +207,7 @@ it('keeps the seat in the lobby, but not the readiness', () => {
   run(10_000);
   expect(guest.all('start')).toEqual([]);
   const back = resume(ticketOf(host));
-  expect(back.inbox.map(({ type }) => type)).toEqual(['seat', 'lobby', 'presence']);
+  expect(back.inbox.map(({ type }) => type)).toEqual(['seat', 'voyage', 'lobby', 'presence']);
   back.say({ version, type: 'ready', ready: true });
   expect(guest.all('start')).toHaveLength(1);
 });
@@ -217,6 +223,7 @@ it('shows the result to a player who was away when the round ended', () => {
     'seat',
     'start',
     'snapshot',
+    'voyage',
     'lobby',
     'presence',
   ]);

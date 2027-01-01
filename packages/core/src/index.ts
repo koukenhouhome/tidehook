@@ -5,6 +5,7 @@ export { playReplay, type Replay, type ReplayV1, type ReplayV2 } from './replay.
 export { stepLocalRound, type LocalRoundAction } from './local-round.ts';
 export {
   getFirstRoundResult,
+  medalFor,
   type FirstRoundResult,
   type RoundMedal,
   type PlayerRoundStats,

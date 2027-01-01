@@ -85,6 +85,12 @@ export class Match {
     this.broadcast(this.snapshot());
   }
 
+  /** Meaningful once the round is done. */
+  get result() {
+    const { score, jointLifts, paired } = this.game;
+    return { level: this.levelId, score, jointLifts: jointLifts ?? Number(paired) };
+  }
+
   get done() {
     return this.game.mode === 'done';
   }

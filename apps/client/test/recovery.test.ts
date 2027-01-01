@@ -140,7 +140,7 @@ it('shows the result when the round ended during the absence', async () => {
   await wait(900);
   expect(guest.lobby()).not.toHaveProperty('round');
   expect(guest.lobby().result).toEqual(host.lobby().result);
-  expect(guest.lobby().result).toMatchObject({ round: 1 });
+  expect(guest.lobby().result).toMatchObject({ level: 1 });
 });
 
 it('says that the room has ended when the server was restarted', async () => {

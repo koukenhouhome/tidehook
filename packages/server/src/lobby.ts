@@ -1,6 +1,7 @@
 import { decodeClient, VERSION, type ErrorReason, type ServerMessage } from '@tidehook/protocol';
 import { Match } from './match.ts';
 import { RoomDirectory, type Ticket } from './rooms.ts';
+import { Voyage } from './voyage.ts';
 
 /** Time between the second player getting ready and both hooks starting to swing. */
 export const COUNTDOWN_MS = 3000;
@@ -8,7 +9,6 @@ export const COUNTDOWN_MS = 3000;
 export const HOLD_MS = 15_000;
 /** A full state is far larger than the request for it, so answer one connection this rarely. */
 const resyncEveryMs = 250;
-const level = 1;
 
 /** One connection, as seen by the lobby. Both calls must be safe after it has closed. */
 export interface Peer {
@@ -39,6 +39,7 @@ interface Table {
   match?: Match;
   /** From the start until both players know the result. */
   playing: boolean;
+  voyage: Voyage;
 }
 
 /** Seats, readiness and rounds. Knows nothing about sockets. */
@@ -77,6 +78,7 @@ export class Lobby {
         ready: [false, false],
         round: 0,
         playing: false,
+        voyage: new Voyage(3),
       };
       this.tables.set(ticket.code, table);
       table.seats[ticket.seat] = { ticket, peer };
@@ -95,6 +97,7 @@ export class Lobby {
       if (table.match) {
         for (const message of table.match.rejoin(admission.seat)) peer.send(message);
       }
+      peer.send(table.voyage.message());
       if (!table.playing) this.announce(table);
       this.announcePresence(table);
     };
@@ -150,6 +153,7 @@ export class Lobby {
                 : this.rooms.join(source, message.code);
             if (admission.type === 'error') return fail(admission.reason);
             const table = sit(admission);
+            peer.send(table.voyage.message());
             this.announce(table);
             if (table.seats.some((seat) => seat && !seat.peer)) this.announcePresence(table);
             return;
@@ -162,6 +166,19 @@ export class Lobby {
             this.release(ticket!);
             ticket = undefined;
             return;
+          case 'configure': {
+            const table = own();
+            // Whoever sits on the left decides, which is the player who made the room.
+            if (!table || ticket!.seat !== 0 || table.playing || table.voyage.underWay)
+              return fail('INVALID_STATE');
+            if (table.voyage.length === message.length && !table.voyage.finished) return;
+            table.voyage = new Voyage(message.length);
+            // The partner agreed to something else.
+            table.ready = [false, false];
+            this.broadcast(table, table.voyage.message());
+            this.announce(table);
+            return;
+          }
           case 'ready': {
             const table = own();
             if (!table || table.playing) return fail('INVALID_STATE');
@@ -205,8 +222,10 @@ export class Lobby {
     table.match.advance(this.now());
     if (!table.match.done) return;
     table.playing = false;
+    table.voyage.settle(table.match);
     // Settled: both players can get ready for another round.
     table.ready = [false, false];
+    this.broadcast(table, table.voyage.message());
     this.announce(table);
   }
 
@@ -229,20 +248,27 @@ export class Lobby {
     table.ready = [false, false];
     delete table.match;
     table.playing = false;
+    // What was achieved belongs to these two players.
+    table.voyage = new Voyage(table.voyage.length);
     if (table.seats.every((seat) => seat === null)) {
       this.tables.delete(ticket.code);
       return;
     }
     this.announcePresence(table);
+    this.broadcast(table, table.voyage.message());
     this.announce(table);
   }
 
   private start(table: Table) {
     table.playing = true;
     table.round++;
+    if (table.voyage.finished) {
+      table.voyage = new Voyage(table.voyage.length);
+      this.broadcast(table, table.voyage.message());
+    }
     table.match = new Match({
       round: table.round,
-      level,
+      level: table.voyage.next,
       startsAt: this.now() + this.countdownMs,
       broadcast: (message) => this.broadcast(table, message),
     });
