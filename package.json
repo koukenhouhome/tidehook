@@ -25,9 +25,9 @@
     "sync:skills": "node scripts/sync-skills.mjs sync",
     "workspace": "node scripts/workspace.mjs",
     "ruleset": "node scripts/ruleset.mjs",
-    "verify": "npm run check:hooks && npm run check:skills && npm run format:check && npm run lint:workflows && npm run lint && npm run typecheck && npm test && npm run test:core && npm run test:protocol && npm run test:server && npm run test:input && npm run test:trial && npm run build:trial && npm run test:settings && npm run build:settings && npm run check:prototype",
+    "verify": "npm run check:hooks && npm run check:skills && npm run format:check && npm run lint:workflows && npm run lint && npm run typecheck && npm test && npm run test:core && npm run test:protocol && npm run test:server && npm run test:client && npm run build:client && npm run test:input && npm run test:trial && npm run build:trial && npm run test:settings && npm run build:settings && npm run check:prototype",
     "lint": "eslint packages apps",
-    "typecheck": "tsc -b && tsc -p packages/client-input && tsc -p apps/phaser-trial && tsc -p apps/settings-preview && tsc -p packages/protocol && tsc -p packages/server",
+    "typecheck": "tsc -b && tsc -p packages/client-input && tsc -p apps/phaser-trial && tsc -p apps/settings-preview && tsc -p packages/protocol && tsc -p packages/server && tsc -p apps/client",
     "test:input": "vitest run packages/client-input",
     "test:core": "vitest run packages/core",
     "trial": "npm run dev --workspace @tidehook/phaser-trial --",
@@ -38,7 +38,11 @@
     "build:settings": "npm run build --workspace @tidehook/settings-preview",
     "test:settings": "vitest run apps/settings-preview",
     "test:protocol": "vitest run packages/protocol",
-    "test:server": "vitest run packages/server"
+    "test:server": "vitest run packages/server",
+    "test:client": "vitest run apps/client",
+    "build:client": "npm run build --workspace @tidehook/client",
+    "client": "npm run dev --workspace @tidehook/client --",
+    "server": "npm run start --workspace @tidehook/server"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
