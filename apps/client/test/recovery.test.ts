@@ -34,6 +34,7 @@ it('returns to the running round by itself after 14 seconds without a network', 
   await wait(2500);
   const { code, seat } = guest.lobby();
   const score = frame(guest).score;
+  const { view } = guest.client;
 
   guest.goDown();
   await wait(200);
@@ -48,6 +49,8 @@ it('returns to the running round by itself after 14 seconds without a network', 
   expect(guest.lobby()).toMatchObject({ code, seat, online: [true, true], round: { round: 1 } });
   expect(guest.lobby()).not.toHaveProperty('recovering');
   expect(host.lobby().online).toEqual([true, true]);
+  // The same view goes on, so nothing flickers and no event is shown twice.
+  expect(guest.client.view).toBe(view);
   expectSame(host, guest);
   expect(frame(guest).score).toBeGreaterThanOrEqual(score);
 
