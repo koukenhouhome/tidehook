@@ -4,6 +4,7 @@ import {
   initLevel,
   LOCAL_TICK_RATE,
   step,
+  swingBy,
   type Game,
   type SwingSpeed,
 } from '@tidehook/core';
@@ -34,6 +35,9 @@ export class Match {
   private readonly game: Game;
   private readonly lastSeq: [number, number] = [0, 0];
   private readonly broadcast: (message: ServerMessage) => void;
+  private readonly maxRewindTicks: number;
+  /** The tick at which each hook last started to swing. */
+  private readonly aimingSince: [number, number] = [0, 0];
   private tick = 0;
   private events = 0;
   /** The state both players have, by field. Updates and resyncs are relative to it. */
@@ -44,11 +48,17 @@ export class Match {
     level: number;
     startsAt: number;
     broadcast(message: ServerMessage): void;
+    /**
+     * Experimental, off by default (#64): aim a shot by where its own hook was when the player
+     * fired, at most this long ago. Items, scores and the other hook are never rewound.
+     */
+    maxRewindMs?: number;
   }) {
     this.round = options.round;
     this.levelId = options.level;
     this.startsAt = options.startsAt;
     this.broadcast = options.broadcast;
+    this.maxRewindTicks = Math.floor(((options.maxRewindMs ?? 0) * LOCAL_TICK_RATE) / 1000);
     this.game = initLevel(options.level);
     const { version: layout, medals } = getLevelInfo(options.level);
     const [left, right] = this.game.hooks;
@@ -107,14 +117,26 @@ export class Match {
     if (age > maxShotAgeMs || age < -maxShotLeadMs) return 'STALE_INPUT';
     this.advance(now);
     if (this.done) return 'INVALID_STATE';
+    this.rewindAim(seat, age);
     // Pressing while the hook is out is normal play and simply does nothing.
     if (fire(this.game, seat)) this.announce({ kind: 'fire', seat });
     return undefined;
   }
 
+  private rewindAim(seat: 0 | 1, age: number) {
+    const hook = this.game.hooks[seat];
+    if (this.game.mode !== 'play' || hook.s !== 'aim') return;
+    const ticks = Math.min(
+      Math.round((age * LOCAL_TICK_RATE) / 1000),
+      this.maxRewindTicks,
+      this.tick - this.aimingSince[seat],
+    );
+    if (ticks > 0) hook.p -= swingBy(ticks / LOCAL_TICK_RATE, this.speed);
+  }
+
   private runTick() {
     const { game } = this;
-    const hooks = game.hooks.map(({ id, hits }) => ({ id, hits }));
+    const hooks = game.hooks.map(({ id, hits, s }) => ({ id, hits, s }));
     const items = game.items.map(({ state }) => state);
     const { joint } = game;
     step(game, 1 / LOCAL_TICK_RATE, this.speed);
@@ -122,6 +144,7 @@ export class Match {
 
     for (const seat of [0, 1] as const) {
       const hook = game.hooks[seat];
+      if (hook.s === 'aim' && hooks[seat]!.s !== 'aim') this.aimingSince[seat] = this.tick;
       if (hook.hits > hooks[seat]!.hits) this.announce({ kind: 'hit', seat, item: hook.id });
     }
     if (game.joint && !joint) this.announce({ kind: 'joint', item: game.joint.id });

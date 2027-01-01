@@ -10,13 +10,18 @@ export function angle(phase: number): number {
   return maxAngle * Math.sin(phase);
 }
 
+/** How far the swing moves in `dt` seconds, in radians of phase. */
+export function swingBy(dt: number, speed: SwingSpeed = 1): number {
+  return ((dt * 2 * Math.PI) / swingPeriod) * speed;
+}
+
 /** Advance elapsed time and aiming only. The round countdown is separate. */
 export function advanceAiming(game: Game, dt: number, speed: SwingSpeed = 1): void {
   if (game.mode === 'done') return;
   game.t += dt;
   for (const hook of game.hooks) {
     if (hook.s !== 'aim') continue;
-    hook.p += ((dt * 2 * Math.PI) / swingPeriod) * speed;
+    hook.p += swingBy(dt, speed);
     hook.a = angle(hook.p);
   }
 }
